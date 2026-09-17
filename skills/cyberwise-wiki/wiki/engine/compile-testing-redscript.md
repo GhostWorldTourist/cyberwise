@@ -20,7 +20,7 @@ Both of the common mistakes produce **thousands of errors on an install that is
 actually fine**, and a third produces a clean-looking result from a run that did
 nothing.
 
-## The two symmetric traps
+## The three traps
 
 The compiler takes the main scripts directory plus a file listing the *extra*
 script directories. Get either side wrong and the error count explodes.
@@ -29,10 +29,69 @@ script directories. Get either side wrong and the error count explodes.
 |---|---|
 | omitting the framework script directories | thousands of **unresolved type** errors - every mod that uses a framework fails, and the framework looks missing when it is installed |
 | listing the main scripts directory **both** positionally and inside the paths file | everything compiles twice, so thousands of **redefinition** errors, every one of them phantom |
+| writing the paths file with a **byte-order mark** | the *first* root is silently dropped, so one framework's consumers fail with unresolved types and nothing anywhere says why |
 
-The second is the nastier of the two, because a redefinition error is exactly
+The second is nastier than the first, because a redefinition error is exactly
 what a genuinely duplicated mod produces. A wall of them after a hand-run
 compile is far more likely to be the invocation than the install.
+
+The third is nastier than both, and gets its own section.
+
+## An unreadable root is skipped in silence
+
+**The compiler does not warn, error, or log when a directory in the paths file
+cannot be read. It just leaves it out of the compilation unit.** No line appears
+anywhere; the root is simply absent from the list of files compiled.
+
+That turns any encoding mistake in the paths file into a fault that presents as
+somebody else's broken mods. The one measured here, on 2026-09-16:
+
+> Windows PowerShell 5.1's `Set-Content -Encoding UTF8` writes a **UTF-8 BOM**.
+> PowerShell 7 does not. Run the same script under `powershell.exe` and the
+> first line reaches the compiler as `﻿C:\...\ArchiveXL\Scripts` - a path
+> that does not exist - so that root is dropped and the other four are fine.
+
+The consequences are entirely in *other people's mods*. ArchiveXL sorts first
+alphabetically, so it was always the casualty, and the run reported **10
+unresolved-reference errors** across six unrelated mods - EquipmentEx,
+INCF-CORE, LizziesBDs, StealthRunner, VehicleSecurityRework, VirtualCarDealer -
+each one a perfectly ordinary call to `ArchiveXL.Version()`. The harness said
+*FAILED - DO NOT LAUNCH* for a completely pristine install, and the game itself
+launched and compiled cleanly the whole time.
+
+It cost three compile cycles blaming a patch that had added nothing, and
+produced a wiki article asserting a redscript limitation that does not exist.
+
+**The tell**: in the compiled-file list, the run jumps straight from the last
+main-scripts entry to the **second** extra root. Compare what you passed against
+what the log says it compiled - those two lists agreeing is the only proof that
+the paths file was read the way you meant it.
+
+Write the file with an explicit no-BOM encoder rather than trusting a default:
+
+```powershell
+[System.IO.File]::WriteAllText($pathsFile, (($roots -join "`n") + "`n"),
+    (New-Object System.Text.UTF8Encoding($false)))
+```
+
+The general form of the lesson is worth more than the specific bug:
+**a tool that skips bad input silently converts your mistake into a diagnosis
+about somebody else.** Where one exists, verify the input was consumed, not just
+that it was written.
+
+## The compiler recurses, so a plugin root is enough
+
+Worth knowing because it removes a whole class of worry: **handing the compiler
+a directory makes it compile every `.reds` beneath it, at any depth.** Verified
+by passing a plugin's own folder and watching it compile the `Scripts`
+subdirectory inside it.
+
+So "the plugin folder" and "the folder that actually holds the scripts" are
+equivalent inputs, and a paths file built either way works. Collecting the
+parent directory of every `.reds` is still a tidy way to do it - it skips
+plugins that ship no scripts at all - but it is a convenience, not a
+correctness requirement. Do not go hunting for a bug here when a root fails to
+resolve: check the encoding first.
 
 ## Framework scripts do not live in the scripts folder
 
@@ -116,3 +175,4 @@ test; do not accept the deploy as evidence.
 
 - [A .reds file on disk is not code the game is running](/engine/compiled-script-bundle) - what the bundle is and how to read what is in it
 - [Reading a redscript failure without trusting its own explanation](/engine/reading-a-redscript-failure) - what to do with the errors once they are real
+- [An annotation target is resolved in the global scope only](/engine/annotation-targets-resolve-globally) - a real limitation, established with the harness above once it could be trusted

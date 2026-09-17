@@ -1,5 +1,24 @@
 # Log
 
+## 2026-09-16
+
+**An annotation target is resolved in the global scope only** - new. A class
+inside another mod's `module` can be named as a type but never as an annotation
+target, by import or by re-declaring the module. Established with a four-cell
+control matrix rather than asserted; the claim had been parked as unproven for
+exactly the right reason, and the harness that produced it turned out to be
+broken.
+
+**Compile-testing redscript** - a third trap added, and it is worse than the two
+that were there. The compiler **silently omits a script root it cannot read**,
+so a UTF-8 BOM on the paths file - which Windows PowerShell 5.1 writes by
+default and PowerShell 7 does not - drops the alphabetically first framework and
+manufactures unresolved-reference errors in six unrelated mods. Reported *FAILED
+- DO NOT LAUNCH* on a pristine install while the game compiled cleanly. Also
+recorded that the compiler recurses into any directory it is given, which
+retires a rule that was never load-bearing.
+
+
 ## 2026-08-25
 
 **Two corrections, one of them load-bearing.**
