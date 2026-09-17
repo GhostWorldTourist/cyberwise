@@ -134,6 +134,57 @@ wants both (impossible; say so instead of shuffling). Afterwards, **re-scan for
 newly inert archives** - promoting one mod can silently kill a third party nobody
 mentioned. `references/load-order.md`.
 
+## The script layer has a load order too, and it is not in any file
+
+Everything above is the archive layer, where `modlist.txt` states the order.
+**redscript has an order as well, and nothing on disk declares it** - the
+compiler merges every mod's annotations into one bundle, and who wins is decided
+by rules you have to read off the source.
+
+```powershell
+tools\Find-ScriptConflicts.ps1 -GameRoot '<path>'          # only what destroys something
+tools\Find-ScriptConflicts.ps1 -GameRoot '<path>' -All     # plus base-only and notes
+tools\Find-ScriptConflicts.ps1 -GameRoot '<path>' -Json out.json
+```
+
+Three failure shapes, and only the first is invisible to the compiler *and*
+destructive:
+
+- **A truncated wrap chain.** An `@wrapMethod` whose body never calls
+  `wrappedMethod()` is an `@replaceMethod` wearing a different name. Everything
+  further inside the chain - other mods' wraps, and the base game's own body -
+  silently never runs, and **redscript reports nothing at all**.
+- **A replacement collision.** Two mods `@replaceMethod` the same method; the
+  last by compile order wins outright and the other is dead code.
+- **Replace-under-wrap.** One mod replaces a method another wraps. Usually
+  intended; occasionally the answer to "my mod works except when X is installed".
+
+**Order is the whole answer, and a census is not.** The chain is built in
+*compile* order and the LAST file compiled is the OUTERMOST link - it runs first,
+and `wrappedMethod()` steps inward. So a truncation kills everything inside it
+and nothing outside it. Measured on one 1,401-file install: **36 truncated
+wraps, 6 on contended methods, and exactly ONE actually destroying another mod's
+code.** A tool that called all 36 bugs would be wrong 35 times about the thing
+that matters, which is why this one ranks by damage and hides the rest behind
+`-All`.
+
+Two traps worth knowing before trusting any similar scan you write yourself:
+
+- **Overloads are not the same method.** redscript dispatches on the full
+  signature. Keying on the bare method name made an early build of this tool
+  report a mod as truncating its own wrap, when it wraps two different overloads
+  of `SetData` once each - a fabricated finding that only opening the file
+  caught.
+- **Blank comments and strings before matching braces.** A mod that merely
+  mentions `wrappedMethod()` in a comment reads as correctly composing, and its
+  real truncation is missed. That is a false negative, the dangerous direction.
+
+**A finding here is not a crash.** These are properties of the source text, true
+whether or not the game ever crashes. Saying "this code does not run" is exact;
+promoting it to "this is your crash" is not, and on the install this was built
+against no mod was over-represented in the crash corpus once base rate was
+accounted for.
+
 ## Tools
 
 | tool | what it does |
@@ -141,6 +192,7 @@ mentioned. `references/load-order.md`.
 | `tools/Repair-LoadOrder.ps1` | audits `modlist.txt` and the archives against each other, and can repair the order |
 | `tools/Resolve-ResourcePath.ps1` | turns an archive hash into a real file path, and back |
 | `tools/Find-QuestConflicts.ps1` | which mods rewrote a quest's files, and which of them is actually live |
+| `tools/Find-ScriptConflicts.ps1` | which mods fight over the same *method*, and whose code never runs |
 
 ```powershell
 .\tools\Repair-LoadOrder.ps1              # report only

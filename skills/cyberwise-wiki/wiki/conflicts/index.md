@@ -34,3 +34,4 @@ here only as examples.
 
 - [There are two load-order systems, and a conflict scan only sees one of them](/engine/two-load-order-domains) - REDmod archives are outside everything above
 - [What the game directory shows you depends on how the mods got there](/install/how-the-install-is-assembled)
+- [There are four load orders, and only one of them is in modlist.txt](/conflicts/four-load-orders-not-one) - archive, .xl, tweak and script layers each pick a winner by a different rule, and `zzz_` helps in two of them and hurts in one

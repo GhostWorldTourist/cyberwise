@@ -4715,6 +4715,162 @@ class F { static int Main() { Thread.Sleep(6000); Marshal.ReadInt32(new IntPtr(0
 }
 
 
+# ----------------------------------------------- Find-ScriptConflicts.ps1 --
+#
+# Fixtures are synthetic .reds trees plus a fake redscript log supplying the
+# compile ORDER, because order is what every verdict here depends on. Each mod
+# is one folder under the scripts dir, exactly as on a real install.
+
+$sconfTool = Join-Path $Root 'skills\cyberwise-conflicts\tools\Find-ScriptConflicts.ps1'
+
+function New-ScriptFixture {
+    <# Builds <root>\r6\scripts\<mod>\<file>.reds and a log listing them in the
+       given order. Returns the game root. #>
+    param($Name, [hashtable[]] $Files)
+
+    $gr  = Join-Path $sandbox $Name
+    $sd  = Join-Path $gr 'r6\scripts'
+    $ld  = Join-Path $gr 'r6\logs'
+    New-Item -ItemType Directory -Path $sd, $ld -Force | Out-Null
+
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add("[INFO] Compiling files in ${sd}:")
+    foreach ($f in $Files) {
+        $dir = Join-Path $sd $f.Mod
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $dir $f.File) -Value $f.Body -NoNewline
+        $lines.Add("$($f.Mod)\$($f.File)")
+    }
+    $lines.Add("[INFO] Compilation complete")
+    Set-Content -LiteralPath (Join-Path $ld 'redscript_rCURRENT.log') -Value ($lines -join "`n") -NoNewline
+    $gr
+}
+
+# -- a truncated wrap that is OUTERMOST destroys the mods inside it ----------
+# Order is the whole finding: 'Truncator' is listed last, so it runs first and
+# its missing wrappedMethod() stops the chain before 'Victim' is ever reached.
+$g1 = New-ScriptFixture 'sconf-active' @(
+    @{ Mod = 'Victim'; File = 'v.reds'; Body = @'
+@wrapMethod(PlayerPuppet)
+private final func Teardown() -> Void {
+  wrappedMethod();
+}
+'@ },
+    @{ Mod = 'Truncator'; File = 't.reds'; Body = @'
+@wrapMethod(PlayerPuppet)
+private final func Teardown() -> Void {
+  let x = 1;
+}
+'@ }
+)
+$o1 = Get-AllOutput { & $sconfTool -GameRoot $g1 }
+$problems = @(
+    if ($o1 -cnotmatch '\[ACTIVE\]') { 'an outermost truncated wrap was not reported ACTIVE' }
+    if ($o1 -notmatch 'Victim')     { 'the mod whose wrap never runs was not named' }
+)
+if ($problems) { Bad 'scriptconflicts: an outermost truncated wrap is reported with its victim' ($problems -join "`n") }
+else           { Ok  'scriptconflicts: an outermost truncated wrap is reported with its victim' }
+
+# -- the same two mods in the OTHER order cost only the base-game body -------
+# Identical files, reversed compile order. If this also reports ACTIVE then the
+# tool is reporting truncations rather than damage, and the order it went to the
+# trouble of reading is doing no work.
+$g2 = New-ScriptFixture 'sconf-baseonly' @(
+    @{ Mod = 'Truncator'; File = 't.reds'; Body = @'
+@wrapMethod(PlayerPuppet)
+private final func Teardown() -> Void {
+  let x = 1;
+}
+'@ },
+    @{ Mod = 'Survivor'; File = 's.reds'; Body = @'
+@wrapMethod(PlayerPuppet)
+private final func Teardown() -> Void {
+  wrappedMethod();
+}
+'@ }
+)
+$o2 = Get-AllOutput { & $sconfTool -GameRoot $g2 }
+if ($o2 -cmatch '\[ACTIVE\]') {
+    Bad 'scriptconflicts: an innermost truncated wrap costs only the base body' `
+        'reported ACTIVE, but the truncator is innermost - no mod loses anything'
+} else { Ok 'scriptconflicts: an innermost truncated wrap costs only the base body' }
+
+# -- OVERLOADS ARE NOT THE SAME METHOD --------------------------------------
+# This is a regression test for a real fabricated finding. Keying on the bare
+# method name reported InventoryAdjustmentsHub as truncating its own wrap, when
+# it wraps two different overloads of SetData once each. redscript dispatches on
+# the full signature, so these must not be treated as one chain.
+$g3 = New-ScriptFixture 'sconf-overloads' @(
+    @{ Mod = 'Overloader'; File = 'o.reds'; Body = @'
+@wrapMethod(TooltipController)
+public final func SetData(data: ref<AlphaData>) -> Void {
+  let a = 1;
+}
+
+@wrapMethod(TooltipController)
+public final func SetData(data: ref<BetaData>) -> Void {
+  let b = 2;
+}
+'@ }
+)
+$o3 = Get-AllOutput { & $sconfTool -GameRoot $g3 }
+if ($o3 -cmatch '\[ACTIVE\]') {
+    Bad 'scriptconflicts: two overloads are not one wrap chain' `
+        'reported ACTIVE - distinct signatures were merged into a single chain'
+} else { Ok 'scriptconflicts: two overloads are not one wrap chain' }
+
+# -- two mods replacing the same method: last by order wins, loser is named --
+$g4 = New-ScriptFixture 'sconf-replace' @(
+    @{ Mod = 'LoserMod'; File = 'l.reds'; Body = @'
+@replaceMethod(HudController)
+public final func OnUpdate() -> Void {
+  let a = 1;
+}
+'@ },
+    @{ Mod = 'WinnerMod'; File = 'w.reds'; Body = @'
+@replaceMethod(HudController)
+public final func OnUpdate() -> Void {
+  let b = 2;
+}
+'@ }
+)
+$o4 = Get-AllOutput { & $sconfTool -GameRoot $g4 }
+$problems = @(
+    if ($o4 -notmatch 'replace-collision')       { 'two mods replacing one method was not reported' }
+    if ($o4 -notmatch 'wins: WinnerMod')         { 'the winner was not the last by compile order' }
+    if ($o4 -notmatch 'dead: LoserMod')          { 'the losing mod was not named as dead' }
+)
+if ($problems) { Bad 'scriptconflicts: a replace collision names the winner and the dead' ($problems -join "`n") }
+else           { Ok  'scriptconflicts: a replace collision names the winner and the dead' }
+
+# -- wrappedMethod in a COMMENT does not count as calling it ----------------
+# The noise stripper exists for this. If comments are not blanked, a mod that
+# merely mentions wrappedMethod() in a note reads as correctly composing and its
+# truncation is missed - a false NEGATIVE, which is the dangerous direction.
+$g5 = New-ScriptFixture 'sconf-comment' @(
+    @{ Mod = 'Commenter'; File = 'c.reds'; Body = @'
+@wrapMethod(PlayerPuppet)
+private final func Teardown() -> Void {
+  // this deliberately does not call wrappedMethod() because reasons
+  let x = 1;
+}
+'@ },
+    @{ Mod = 'Downstream'; File = 'd.reds'; Body = @'
+@wrapMethod(PlayerPuppet)
+private final func Teardown() -> Void {
+  wrappedMethod();
+}
+'@ }
+)
+$o5 = Get-AllOutput { & $sconfTool -GameRoot $g5 -All }
+if ($o5 -match 'truncated-wrap') {
+    Ok 'scriptconflicts: wrappedMethod named only in a comment is still a truncation'
+} else {
+    Bad 'scriptconflicts: wrappedMethod named only in a comment is still a truncation' `
+        'the mention inside a comment was counted as a real call, so the truncation was missed'
+}
+
+
 Write-Host ''
 if ($script:fail) { Write-Host "$($script:pass) passed, $($script:fail) FAILED" -ForegroundColor Red; exit 1 }
 Write-Host "$($script:pass) passed, 0 failed" -ForegroundColor Green

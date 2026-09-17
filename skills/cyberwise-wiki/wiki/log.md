@@ -1,5 +1,20 @@
 # Log
 
+## 2026-09-17
+
+**There are four load orders, and only one of them is in modlist.txt** - new,
+and it is the thing three separate audits kept running into. The archive layer
+goes by modlist position (earliest wins), the `.xl` layer by case-insensitive
+FILENAME ignoring modlist entirely, the tweak layer by read order (last write
+wins), the script layer by compile order (last compiled is outermost). So
+`zzz_` is the right fix in two layers and actively wrong in a third, and a mod
+can top one order while sitting at the bottom of another.
+
+Measured: the ArchiveXL log's load sequence is exactly a case-insensitive sort,
+while the same mods' modlist positions ran 683, 509, absent, 239, 240. Also
+recorded that an `.xl` can be live with no archive entry at all, which makes
+archive tooling report a live mod as missing.
+
 ## 2026-09-16
 
 **An annotation target is resolved in the global scope only** - new. A class

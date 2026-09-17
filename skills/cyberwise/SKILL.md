@@ -677,6 +677,7 @@ tools\Get-ToolIndex.ps1 -Write     # after adding or renaming a tool
 | `Test-Upstream.ps1` | `cyberwise` | does this copy still match what shipped, and is every difference written down? |
 | `UpstreamGuard.ps1` | `cyberwise` | the upstream check every tool runs at startup, and the change register behind it. |
 | `Find-QuestConflicts.ps1` | `cyberwise-conflicts` | which mods touch a quest, and which of them win. |
+| `Find-ScriptConflicts.ps1` | `cyberwise-conflicts` | which mods fight over the same method, and who loses. |
 | `Repair-LoadOrder.ps1` | `cyberwise-conflicts` | Check (and optionally repair) the Cyberpunk 2077 archive load order. |
 | `Resolve-ResourcePath.ps1` | `cyberwise-conflicts` | turn archive hashes into file paths, and back. |
 | `Compare-InputSnapshot.ps1` | `cyberwise-crashes` | diff two input snapshots |
