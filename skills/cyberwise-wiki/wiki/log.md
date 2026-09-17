@@ -2,6 +2,16 @@
 
 ## 2026-09-17
 
+**In an .xl, position decides whether a path must exist** - new, and it is a
+correction to a tool that was confidently wrong three times before it was right.
+A `patch:` KEY is the mod's own file and must exist; a `patch:` VALUE is an
+optional compatibility target; a `link:` VALUE is an alias ArchiveXL synthesises
+and must NOT exist. Scanning without that distinction reported 617 dangling
+references on this install, 519 from a single working mod. Keys only leaves 3 -
+exactly what ArchiveXL's own log reports, reproduced statically without the game
+having been run, which matters because the engine only reports what it reached.
+
+
 **There are four load orders, and only one of them is in modlist.txt** - new,
 and it is the thing three separate audits kept running into. The archive layer
 goes by modlist position (earliest wins), the `.xl` layer by case-insensitive

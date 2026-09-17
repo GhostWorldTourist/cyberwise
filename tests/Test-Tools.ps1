@@ -4871,6 +4871,86 @@ if ($o5 -match 'truncated-wrap') {
 }
 
 
+# -------------------------------------------- Test-ResourceReferences.ps1 --
+#
+# The fixture is one .xl plus a fixture archive holding exactly the hashes of
+# the paths that are supposed to exist. Everything here is about POSITION in the
+# file: the same missing path is a defect in one slot and correct in two others,
+# and the first build of this tool reported 617 problems where there were 3.
+
+$refTool = Join-Path $Root 'skills\cyberwise-conflicts\tools\Test-ResourceReferences.ps1'
+. (Join-Path $Root 'skills\cyberwise-conflicts\tools\Resolve-ResourcePath.ps1')
+
+$refGame = Join-Path $sandbox 'resrefs'
+$refMod  = Join-Path $refGame 'archive\pc\mod'
+New-Item -ItemType Directory -Path (Join-Path $refGame 'bin\x64'), $refMod -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $refGame 'bin\x64\Cyberpunk2077.exe') 'stub' -NoNewline
+
+# Present in the archive; absent from it. None of these are base-game paths, so
+# the only way to "exist" is for the fixture archive to ship them.
+$havePatchKey = 'cwtest\mine\present_patch_key.mesh'
+$haveLinkKey  = 'cwtest\mine\present_link_key.mesh'
+$goneKey      = 'cwtest\missing\absent_patch_key.ent'
+$goneValue    = 'cwtest\missing\absent_patch_target.ent'
+$goneAlias    = 'cwtest\missing\synthesised_alias.mesh'
+
+New-FixtureArchive -Path (Join-Path $refMod 'cwtest.archive') -Hashes @(
+    (Get-ResourceHash $havePatchKey), (Get-ResourceHash $haveLinkKey))
+Set-Content -LiteralPath (Join-Path $refMod 'modlist.txt') "cwtest.archive`n" -NoNewline
+
+Set-Content -LiteralPath (Join-Path $refMod 'cwtest.archive.xl') @"
+resource:
+  patch:
+    $havePatchKey :
+      - $goneValue
+    $goneKey :
+      - $havePatchKey
+  link:
+    $haveLinkKey :
+      - $goneAlias
+"@
+
+$refOut = Get-AllOutput { & $refTool -GameRoot $refGame }
+
+$problems = @(
+    # The one real defect: a patch KEY the mod itself does not ship.
+    if ($refOut -notmatch [regex]::Escape($goneKey)) {
+        'a patch key that no archive provides was not reported'
+    }
+    # A patch VALUE is an OPTIONAL compatibility target - a texture mod lists
+    # every body variant it supports and patches whichever you have. Reporting
+    # these told the user six working mods were broken.
+    if ($refOut -match [regex]::Escape($goneValue)) {
+        'a missing patch TARGET was reported, but those are optional by design'
+    }
+    # A link VALUE is an alias ArchiveXL synthesises. It must NOT exist.
+    if ($refOut -match [regex]::Escape($goneAlias)) {
+        'a link alias was reported as missing, but ArchiveXL creates those'
+    }
+    # Things the archive does provide must not be called dangling.
+    if ($refOut -match [regex]::Escape($havePatchKey) -and $refOut -cmatch 'dead') {
+        'a path the fixture archive provides was reported dangling'
+    }
+)
+if ($problems) { Bad 'resourcerefs: only a missing patch KEY is a defect' ($problems -join "`n") }
+else           { Ok  'resourcerefs: only a missing patch KEY is a defect' }
+
+# A clean tree must exit 0 and say so, or the tool is useless as a gate.
+Set-Content -LiteralPath (Join-Path $refMod 'cwtest.archive.xl') @"
+resource:
+  patch:
+    $havePatchKey :
+      - $goneValue
+"@
+$refOut2 = Get-AllOutput { & $refTool -GameRoot $refGame }
+if ($refOut2 -match 'every path named by an .xl exists') {
+    Ok 'resourcerefs: a tree with nothing missing reports clean'
+} else {
+    Bad 'resourcerefs: a tree with nothing missing reports clean' `
+        "reported a problem on a fixture whose only absent path is an optional target:`n$refOut2"
+}
+
+
 Write-Host ''
 if ($script:fail) { Write-Host "$($script:pass) passed, $($script:fail) FAILED" -ForegroundColor Red; exit 1 }
 Write-Host "$($script:pass) passed, 0 failed" -ForegroundColor Green

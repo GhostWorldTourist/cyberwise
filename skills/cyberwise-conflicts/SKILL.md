@@ -185,6 +185,28 @@ promoting it to "this is your crash" is not, and on the install this was built
 against no mod was over-represented in the crash corpus once base rate was
 accounted for.
 
+## An .xl can promise something nobody ships
+
+```powershell
+tools\Test-ResourceReferences.ps1 -GameRoot '<path>'
+tools\Test-ResourceReferences.ps1 -GameRoot '<path>' -Json out.json
+```
+
+A missing `patch:` **key** is the mod's own file being absent - almost always a
+**dependency you do not have installed**. The symptom is silence: the mod looks
+installed, most of it works, one part does nothing.
+
+**Position decides whether a path is supposed to exist**, and this is the whole
+difficulty - a `patch:` value is an optional compatibility target and a `link:`
+value is an alias ArchiveXL synthesises, so both are *meant* to be absent. A scan
+that ignores which block a path sits in reported **617 faults on this install,
+519 of them from one perfectly working mod**. Judging keys only leaves 3 - exactly
+what ArchiveXL's own log reports. Full table:
+[in an .xl, position decides whether a path must exist](/engine/position-decides-whether-an-xl-path-must-exist).
+
+Worth running even when the log is clean: ArchiveXL only reports what it reached,
+and a session that never left the menu streams no sectors at all.
+
 ## Tools
 
 | tool | what it does |
@@ -193,6 +215,7 @@ accounted for.
 | `tools/Resolve-ResourcePath.ps1` | turns an archive hash into a real file path, and back |
 | `tools/Find-QuestConflicts.ps1` | which mods rewrote a quest's files, and which of them is actually live |
 | `tools/Find-ScriptConflicts.ps1` | which mods fight over the same *method*, and whose code never runs |
+| `tools/Test-ResourceReferences.ps1` | `.xl` files pointing at resources nobody ships - usually a missing dependency |
 
 ```powershell
 .\tools\Repair-LoadOrder.ps1              # report only

@@ -680,6 +680,7 @@ tools\Get-ToolIndex.ps1 -Write     # after adding or renaming a tool
 | `Find-ScriptConflicts.ps1` | `cyberwise-conflicts` | which mods fight over the same method, and who loses. |
 | `Repair-LoadOrder.ps1` | `cyberwise-conflicts` | Check (and optionally repair) the Cyberpunk 2077 archive load order. |
 | `Resolve-ResourcePath.ps1` | `cyberwise-conflicts` | turn archive hashes into file paths, and back. |
+| `Test-ResourceReferences.ps1` | `cyberwise-conflicts` | .xl files that point at resources nobody ships. |
 | `Compare-InputSnapshot.ps1` | `cyberwise-crashes` | diff two input snapshots |
 | `Compare-InstallSnapshot.ps1` | `cyberwise-crashes` | answer "what changed?" |
 | `Invoke-BisectRound.ps1` | `cyberwise-crashes` | park a set of mods, record the round, launch the game. |
