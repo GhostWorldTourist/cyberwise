@@ -359,6 +359,20 @@ is a proxy for that question and a bad one; if you must use one, anchor it so
 the script is the argument of `-File`, because `-File` also matches inside
 `Out-File`.
 
+**`-Loop` did not loop, for the entire life of the tool.** It printed *"waiting
+for the next launch"* after the game exited and then the process terminated - so
+one arming covered at most one session, and the message was false rather than
+merely unhelpful. That single defect is behind most of the missing evidence on
+the reference install: the catcher was armed by hand, caught one session, died
+silently, and had to be started again by whoever noticed. It now runs a real
+`do/while`, with no wait deadline when looping, and a test asserts that **one
+arming captures three consecutive sessions** - two would pass by accident if the
+loop ran exactly once more.
+
+The lesson generalises past this tool: **a background watcher that reports its
+own state must be tested across the event it is watching for**, not just at
+startup. Every check anyone ran said "armed", because it was - once.
+
 It launches the catcher with **both** `-AttachNow` and `-Loop`, and that detail
 is load-bearing. `Watch-CrashDump.ps1` refuses to attach to a session already
 underway unless `-AttachNow` says so - a guard aimed at a person, who should

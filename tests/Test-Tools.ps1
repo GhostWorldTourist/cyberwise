@@ -4647,6 +4647,52 @@ class F { static int Main() { Thread.Sleep(6000); Marshal.ReadInt32(new IntPtr(0
             Bad 'catcher: the state at attach is recorded before arming' 'no attach-context capture in the log'
         }
 
+        # -Loop MUST SURVIVE A SESSION ENDING. It did not, for its whole life.
+        #
+        # `-Loop` printed "waiting for the next launch" and then the process
+        # terminated - so it never armed for a second session, and the message
+        # was false rather than merely useless. That one defect is behind most
+        # of the missing stacks on the reference install: the catcher was armed
+        # by hand, caught at most one session, died silently, and had to be
+        # started again by somebody who noticed.
+        #
+        # Three sessions from ONE arming is the contract. Two would pass by
+        # accident if the loop ran exactly once more.
+        $loopDir = Join-Path $sandbox 'catcherloop'
+        New-Item -ItemType Directory -Path $loopDir -Force | Out-Null
+        $loopSrc = Join-Path $loopDir 'g.cs'
+        'class P { static int Main(){ System.Threading.Thread.Sleep(4000); return 0; } }' |
+            Set-Content -LiteralPath $loopSrc -Encoding UTF8
+        $loopExe = Join-Path $loopDir 'cwloopgame.exe'
+        & $cscExe '/nologo' '/target:exe' '/platform:x64' "/out:$loopExe" $loopSrc 2>&1 | Out-Null
+
+        if (-not (Test-Path $loopExe)) {
+            Skip 'catcher: one arming covers every later session, not just the first' 'stand-in did not build'
+        } else {
+            $loopHost = Start-Process powershell.exe -PassThru -WindowStyle Hidden `
+                -RedirectStandardOutput (Join-Path $loopDir 'out.txt') `
+                -RedirectStandardError  (Join-Path $loopDir 'err.txt') `
+                -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',
+                    (Join-Path $Root 'skills\cyberwise-crashes\tools\Watch-CrashDump.ps1'),
+                    '-ProcessName','cwloopgame','-Dir',$loopDir,'-Loop','-AttachNow')
+            Start-Sleep -Seconds 4
+            foreach ($round in 1..3) {
+                Start-Process $loopExe -WindowStyle Hidden | Out-Null
+                Start-Sleep -Seconds 11
+            }
+            Start-Sleep -Seconds 3
+            $loopLogs  = @(Get-ChildItem $loopDir -Filter 'cdb-*.log' -ErrorAction SilentlyContinue)
+            $loopAlive = -not $loopHost.HasExited
+            try { Stop-Process -Id $loopHost.Id -Force -ErrorAction SilentlyContinue } catch { }
+
+            if ($loopLogs.Count -ge 3 -and $loopAlive) {
+                Ok 'catcher: one arming covers every later session, not just the first'
+            } else {
+                Bad 'catcher: one arming covers every later session, not just the first' `
+                    "captured $($loopLogs.Count) session(s) from one arming; host still alive: $loopAlive"
+            }
+        }
+
         # THE ORDERING TEST, and the reason the three above are not enough.
         #
         # The helper faults on purpose, and a fault breaks cdb in - which runs

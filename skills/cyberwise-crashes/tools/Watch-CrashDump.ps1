@@ -140,26 +140,54 @@ function Get-GamePid {
 #
 # Note what -AttachNow does NOT do: it does not skip the wait below. With no
 # game running it is a no-op, which is why a host can pass it unconditionally.
-$gamePid = Get-GamePid
-if ($gamePid -and -not $AttachNow) {
-    Write-Warning "$ProcessName is already running (pid $gamePid)."
-    Write-Warning "Attaching to a session that is already underway is fine, but pass -AttachNow to say so."
-    exit 2
-}
+# -Loop NOW ACTUALLY LOOPS, WHICH IT NEVER DID.
+#
+# For its entire life this script did one pass and stopped. `-Loop` printed
+# "waiting for the next launch" after the game exited and then the process
+# terminated - so the message was not merely useless, it was false, and anybody
+# reading it believed the debugger was armed when nothing was running.
+#
+# That single defect is behind most of the missing evidence on this install: the
+# catcher was armed by hand, caught at most one session, died silently, and had
+# to be started again. Every "why was nothing recorded?" traces back here.
+#
+# The pass is now a real do/while. Between passes it returns to waiting, so one
+# arming covers every launch until somebody stops it.
+$pass = 0
+do {
+    $pass++
+    $gamePid = Get-GamePid
 
-if (-not $gamePid) {
-    Write-Host "waiting for $ProcessName (up to $WaitMinutes min) - start it now" -ForegroundColor Cyan
-    $deadline = (Get-Date).AddMinutes($WaitMinutes)
-    while (-not $gamePid -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 3
-        $gamePid = Get-GamePid
+    # The already-running guard is for a PERSON, and only on the first pass.
+    # After that, a running game is precisely what we have been waiting for -
+    # refusing it would make the loop unable to do its job.
+    if ($pass -eq 1 -and $gamePid -and -not $AttachNow) {
+        Write-Warning "$ProcessName is already running (pid $gamePid)."
+        Write-Warning "Attaching to a session that is already underway is fine, but pass -AttachNow to say so."
+        exit 2
     }
-    if (-not $gamePid) { Write-Warning "game never appeared; nothing to attach to"; exit 1 }
-}
 
-$stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
-$log   = Join-Path $Dir "cdb-$stamp.log"
-$dump  = Join-Path $Dir "av-$stamp.dmp"
+    if (-not $gamePid) {
+        if ($Loop) {
+            Write-Host "waiting for $ProcessName - start it whenever (Ctrl+C to stop watching)" -ForegroundColor Cyan
+        } else {
+            Write-Host "waiting for $ProcessName (up to $WaitMinutes min) - start it now" -ForegroundColor Cyan
+        }
+        # WITH -Loop THERE IS NO DEADLINE. A wait that expires is how the
+        # catcher used to die overnight: armed at 02:20 with a 600 minute
+        # window, gone by lunchtime, and silent about it. A watcher meant to
+        # cover "every session from now on" cannot have an expiry.
+        $deadline = if ($Loop) { [datetime]::MaxValue } else { (Get-Date).AddMinutes($WaitMinutes) }
+        while (-not $gamePid -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 3
+            $gamePid = Get-GamePid
+        }
+        if (-not $gamePid) { Write-Warning "game never appeared; nothing to attach to"; exit 1 }
+    }
+
+    $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
+    $log   = Join-Path $Dir "cdb-$stamp.log"
+    $dump  = Join-Path $Dir "av-$stamp.dmp"
 
 # ------------------------------------------------------------------- the script --
 #
@@ -242,20 +270,26 @@ Write-Host "  the game is handed every fault back untouched - it will still cras
 # resumes the process. The pause is momentary and the arming is guaranteed.
 #
 # -G   still set: do not break on process exit, so a clean quit is not a stop.
-& $cdb -p $gamePid -G -logo $log -cf $cmdFile
+    & $cdb -p $gamePid -G -logo $log -cf $cmdFile
 
-Write-Host ''
-if ($Loop) {
-    Write-Host 'game exited - waiting for the next launch (Ctrl+C to stop watching)' -ForegroundColor Cyan
-}
-if (Test-Path -LiteralPath $log) {
-    $txt = Get-Content -LiteralPath $log -Raw
-    if ($txt -match '==CW_AV==') {
-        Write-Host "ACCESS VIOLATION captured. The faulting module is the first thing to read:" -ForegroundColor Yellow
-        Write-Host "  $log" -ForegroundColor Yellow
-    } else {
-        Write-Host "no access violation was seen before the process ended." -ForegroundColor Cyan
-        Write-Host "That is a finding, not a failure: this crash is not an AV, so it is" -ForegroundColor DarkGray
-        Write-Host "something else - a fail-fast, an abort, or a clean exit path." -ForegroundColor DarkGray
+    Write-Host ''
+    if (Test-Path -LiteralPath $log) {
+        $txt = Get-Content -LiteralPath $log -Raw
+        if ($txt -match '==CW_AV==') {
+            Write-Host "ACCESS VIOLATION captured. The faulting module is the first thing to read:" -ForegroundColor Yellow
+            Write-Host "  $log" -ForegroundColor Yellow
+        } else {
+            Write-Host "no access violation was seen before the process ended." -ForegroundColor Cyan
+            Write-Host "That is a finding, not a failure: this crash is not an AV, so it is" -ForegroundColor DarkGray
+            Write-Host "something else - a fail-fast, an abort, or a clean exit path." -ForegroundColor DarkGray
+        }
     }
-}
+
+    if ($Loop) {
+        # A short pause before re-arming. The game's process can linger for a
+        # moment after cdb detaches, and re-attaching to a dying pid wastes a
+        # pass and writes a confusing log.
+        Start-Sleep -Seconds 5
+        Write-Host 'game exited - re-arming for the next launch' -ForegroundColor Cyan
+    }
+} while ($Loop)
