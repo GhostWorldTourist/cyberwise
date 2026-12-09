@@ -64,7 +64,8 @@ manual, Vortex, MO2 and Wabbajack lists show completely different pictures on
 disk. Two that bite hardest:
 
 - **An MO2 install may show an almost empty game directory** (USVFS + Root
-  Builder). "The file isn't there" proves nothing.
+  Builder). "The file isn't there" proves nothing. Read the profile instead:
+  `tools\Expand-Mo2View.ps1` lays it out as a folder every other tool can read.
 - **On a Wabbajack list, updating the list DELETES every mod not in the new
   version**, including any fix you add. Survivors must be named `[NoDelete] ...`,
   and those re-sort alphabetically, so order lives in the name too. Establish
@@ -666,7 +667,11 @@ tools\Get-ToolIndex.ps1 -Write     # after adding or renaming a tool
 <!-- TOOL-INDEX:START -->
 | tool | skill | what it does |
 |---|---|---|
+| `Expand-Mo2View.ps1` | `cyberwise` | lay an MO2 profile out as a game folder every tool can read. |
 | `Get-ToolIndex.ps1` | `cyberwise` | every tool in the family, in one table. |
+| `Install-Mo2Mod.ps1` | `cyberwise` | install one mod archive into an MO2 profile, the way MO2 would. |
+| `Invoke-ScriptCompile.ps1` | `cyberwise` | compile an install's redscript offline, without touching it. |
+| `Mo2Instance.ps1` | `cyberwise` | read a Mod Organizer 2 instance the way MO2 itself does. |
 | `ModFileBackup.ps1` | `cyberwise` | take back the ability to undo. |
 | `ModPatchWatch.ps1` | `cyberwise` | notice when a mod you patched or overrode has changed. |
 | `New-UpstreamManifest.ps1` | `cyberwise` | declare what upstream looks like, right now. |
@@ -700,6 +705,7 @@ tools\Get-ToolIndex.ps1 -Write     # after adding or renaming a tool
 | `New-HotkeySheet.ps1` | `cyberwise-hotkeys` | build a self-contained hotkey cheatsheet from the bindings actually present in a Cyberpunk install. |
 | `Get-ModDependencies.ps1` | `cyberwise-modbase` | who needs whom, across a deployed load order, and which mods are carrying nobody. |
 | `Get-ModInventory.ps1` | `cyberwise-modbase` | every mod actually deployed, what layers it touches, and its Nexus id where one can be derived. |
+| `Get-NexusModStatus.ps1` | `cyberwise-modbase` | is the file you have the file the author means you to have? |
 | `New-ModStubs.ps1` | `cyberwise-modbase` | one OKF article per deployed mod, built from the install. |
 | `New-GapWaypoints.ps1` | `cyberwise-netsec` | turn NetSec's GAP diagnostic into CETMonkey teleport waypoints, so the holes in the world can be visited instead of hunted for. |
 | `ModPreference.ps1` | `cyberwise-recommends` | what this user has already said about being recommended things. |

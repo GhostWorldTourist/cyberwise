@@ -28,6 +28,13 @@ with the staging mod that put it there. That matters for two reasons:
 
 On the reference install this yields **812 deployed mods from 8,699 files**.
 
+**On MO2 there is no manifest - the profile is the record.** Pass `-Mo2` (and
+`-Mo2Instance` / `-Mo2Profile` when it is not the default) to read the enabled
+mods in `modlist.txt`, layered by priority, with each id taken from the mod's own
+`meta.ini`. An MO2 folder name is user-edited, so **no id is ever derived from
+one**; a mod with no `meta.ini` id reports none. `Get-ModDependencies.ps1`,
+`New-ModStubs.ps1` and `Get-NexusModStatus.ps1` take the same switches.
+
 ## Nexus ids are DERIVED, and a derived id can be wrong
 
 Vortex names staging folders after the download, in one of two shapes:
@@ -47,6 +54,26 @@ different author's mod page, and the article that results is confidently about
 the wrong software. The API key lives in Proton Pass and the agent session
 expires; when it does, this whole avenue is blocked and the local sources below
 are the fallback, not a lesser option.
+
+## Is the installed file still the current one?
+
+```powershell
+tools\Get-NexusModStatus.ps1 -Mo2 -Requirements -SaveJson nexus.json
+tools\Get-NexusModStatus.ps1 -Mo2 -FromJson nexus.json     # re-judge offline
+```
+
+"The latest version" is three lookups on Nexus, and each shortcut installed the
+wrong file on a real rebuild. A mod's headline `version` is not a file. The
+`file_updates` chain links an old file to its replacement - but authors re-link
+by hand, and **a link can point backwards**: Weapon Conditioning's current MAIN
+1.4.4 linked to the older 1.4.2, so a blind walk "updated" it to 1.4.3. The tool
+follows a link only forward in upload time. And an author can archive a file
+and upload a new MAIN with **no link at all** (Load Begone 2.1.1a, ARCHIVED,
+current 3.4.0), which only a comparison against the current MAIN files catches.
+
+`-Requirements` lists what each mod page declares it needs with nothing
+installed to satisfy it. Those lists are author-written and some entries are
+optional; it is a reading list, not an install list.
 
 ## The local sources outrank the mod page
 
@@ -77,8 +104,9 @@ tools\Get-ModDependencies.ps1 -Mod 'Codeware'  # both directions for one mod
 tools\Get-ModDependencies.ps1 -Json            # the graph, for a report
 ```
 
-It builds the graph from `vortex.deployment.json`, so it describes what is
-deployed rather than what is staged - see the deployment-manifest rule above.
+It builds the graph from `vortex.deployment.json` (or, with `-Mo2`, the profile's
+enabled mods), so it describes what is deployed rather than what is staged - see
+the deployment-manifest rule above.
 
 **Hard and soft are not degrees of the same thing.** A hard edge is
 `import Some.Module`: remove the provider and the WHOLE redscript compile fails,
@@ -131,3 +159,4 @@ overstates coverage is how a documentation pass quietly stops being trusted.
 | `tools/Get-ModInventory.ps1` | every deployed mod, its layers, its files, and its derived Nexus id with the pattern that produced it |
 | `tools/New-ModStubs.ps1` | one OKF article per deployed mod in the USER bundle, recording only what is true from disk |
 | `tools/Get-ModDependencies.ps1` | who needs whom across the deployed load order, hard vs soft, and which mods are carrying nobody |
+| `tools/Get-NexusModStatus.ps1` | which installed files Nexus has superseded, and declared requirements with nothing installed |

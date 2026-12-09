@@ -73,7 +73,10 @@ Three consequences that change what you do, before reading the full article:
 
 - **On MO2, "the file isn't there" proves nothing** - USVFS means mod files may
   never be physically present, and Root Builder discards anything copied into the
-  game directory when the game closes. Run inspections **through MO2**.
+  game directory when the game closes. Inspect the profile, not the game
+  directory: `tools\Expand-Mo2View.ps1` lays the profile out on disk (see
+  [MO2 without the GUI](#mo2-without-the-gui)) and every file-reading tool then
+  works against it.
 - **On a Wabbajack list, anything you add must be named `[NoDelete] ...`**, or
   the next list update deletes it silently. Number them
   (`[NoDelete] [0000]`) because they re-sort alphabetically.
@@ -348,8 +351,17 @@ error's timestamp against your own file moves before chasing it.
 
 ## Compile-testing redscript without launching the game
 
-`scc.exe` ships with redscript and lives under the game root, so this only exists
-on an install that has redscript at all:
+**Use `tools\Invoke-ScriptCompile.ps1 -GameRoot <root>`.** It mirrors every
+`.reds` into a sandbox, compiles against the base bundle, and never writes the
+install - so the logs of the last real launch survive. It drives `scc_lib.dll`
+through its C API with the error dialog switched off (redscript 0.5.28+), falls
+back to `scc.exe` under a timeout that kills the dialog, and reports OK / FAILED
+/ CRASHED / TIMEOUT with each error attributed to the mod that ships the file.
+On MO2, point it at an `Expand-Mo2View.ps1` folder.
+
+What it does by hand, for when the tool is not to hand. `scc.exe` ships with
+redscript and lives under the game root, so this only exists on an install that
+has redscript at all:
 
 ```
 <game>\engine\tools\scc.exe -compile <game>\r6\scripts -compilePathsFile <paths> \
@@ -371,9 +383,48 @@ Caution: `scc.exe` writes into `r6\logs` and rotates at 5 files, destroying olde
 GUI dialog on failure, so do not run it unattended. And it **overwrites the record
 of the last real launch** - see `references/script-cache.md`.
 
-**On a virtualising install this must be run through the manager.** Started from a
-plain shell, it compiles a game directory the mods are not in, and reports a clean
-build that means nothing.
+Two more, both found by running it unattended:
+
+- **scc writes its log next to the folder it compiles** (`<that root>\r6\logs`),
+  and the folder **must be named `scripts`**. Compile a mirror, never the real
+  `r6\scripts`, or the run rotates away the record of the last launch.
+- **The dialog is modal and has no CLI switch.** A failed compile under an agent
+  hangs until killed, and a plain `Kill()` leaves the log locked. The C API's
+  `scc_settings_disable_error_popup` is the only clean way past it.
+
+**On a virtualising install, a plain shell compiles a game directory the mods are
+not in**, and reports a clean build that means nothing. On MO2, compile an
+`Expand-Mo2View.ps1` folder instead.
+
+## MO2 without the GUI
+
+`tools\Mo2Instance.ps1` reads an MO2 instance the way MO2 itself does -
+`ModOrganizer.ini` (QSettings encoding included), the profile's `modlist.txt`,
+each mod's `meta.ini` - and every MO2-aware tool dot-sources it. Facts it encodes,
+each of which produced a wrong answer before it was written down:
+
+- **`modlist.txt`: TOP LINE = HIGHEST PRIORITY.** The left pane shows it the
+  other way up. `overwrite\` sits above every mod.
+- **The archive load order is generated at launch** by the Cyberpunk plugin from
+  active mods, `archive\pc\mod\*.archive` at exactly that depth, walking mods
+  bottom-up - **unless `reverse_archive_load_order` is set**, when it walks
+  top-down. Within one mod, archives come in raw directory order (NTFS ordinal),
+  not a culture sort. Fewer than two archives and no list is written.
+- **`meta.ini`'s `1\fileid=` line is how MO2 knows which Nexus file is
+  installed.** Written from an escaping string, `\f` becomes a form feed and
+  every update check for that mod silently stops. `Get-Mo2ModMeta` flags it.
+- **MO2 rewrites `modlist.txt` and `meta.ini` when it exits.** Edit with it
+  closed, or the edit is silently reverted.
+
+| tool | does |
+|---|---|
+| `Expand-Mo2View.ps1 -Out <dir>` | lays the profile out as a game folder (archives hardlinked when on the same volume), plus the archive `modlist.txt` the next launch would write, plus `cyberwise.view.json` recording which mod supplied every file |
+| `Install-Mo2Mod.ps1` | installs one archive into the profile, placed by relation (`-Separator` / `-WinsOver` / `-LosesTo`); refuses FOMODs, ambiguous layouts and a running MO2 before writing anything |
+| `Get-ModInventory.ps1 -Mo2` / `Get-ModDependencies.ps1 -Mo2` | inventory and dependency graph from the profile, ids from `meta.ini` |
+| `Get-NexusModStatus.ps1 -Mo2` | which installed files are no longer the current ones, and declared requirements with nothing installed |
+
+Logs a launch wrote land in `overwrite\`; `Test-ScriptsLive` and
+`Test-InstallReady` map the paths those logs record back onto a view folder.
 
 ## PowerShell traps
 
