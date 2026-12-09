@@ -5437,6 +5437,71 @@ if (Test-Mo2Running) {
     else            { Ok  'mo2 install: every refusal happens before anything is written' }
 }
 
+# ====================================================== nexus status =====
+#
+# Offline, from a saved payload (-FromJson) - the no-network rule at the top of
+# this file. Every case is a shape the live API really returned on 2026-12-08:
+#
+#   forward chain   Quickhack Fixes 1.3.6 -> 1.3.7 via file_updates
+#   BACKWARD link   Weapon Conditioning's MAIN 1.4.4 linked to the OLDER 1.4.2;
+#                   a blind walk "updated" the current file to an old one
+#   no link at all  an ARCHIVED file whose replacement is simply a new MAIN
+#   UPDATE category a live patch file, not an old one
+$nsTool = Join-Path $Root 'skills\cyberwise-modbase\tools\Get-NexusModStatus.ps1'
+$nsInst = New-FixtureMo2 -Name 'mo2-nexus' -Reversed $true `
+    -ModList @('+Forward', '+Backward', '+Archived', '+Patchfile', '+Broken Meta', '+Hand Made') -Files @{
+        'Forward' = @('r6\a.txt'); 'Backward' = @('r6\b.txt'); 'Archived' = @('r6\c.txt')
+        'Patchfile' = @('r6\d.txt'); 'Broken Meta' = @('r6\e.txt'); 'Hand Made' = @('r6\f.txt')
+    }
+$nsMods = Join-Path $nsInst 'data\mods'
+$writeMeta = { param($mod, $mid, $fid, [switch]$Corrupt)
+    $fl = if ($Corrupt) { "1" + [char]12 + "ileid=$fid" } else { "1\fileid=$fid" }
+    [IO.File]::WriteAllText((Join-Path $nsMods "$mod\meta.ini"), "[General]`r`nmodid=$mid`r`n[installedFiles]`r`n1\modid=$mid`r`n$fl`r`n") }
+& $writeMeta 'Forward' 100 1001
+& $writeMeta 'Backward' 200 2004
+& $writeMeta 'Archived' 300 3001
+& $writeMeta 'Patchfile' 400 4002
+& $writeMeta 'Broken Meta' 500 5001 -Corrupt
+$f = { param($id, $name, $ver, $cat, $t) @{ file_id = $id; name = $name; version = $ver; category_name = $cat; uploaded_timestamp = $t } }
+$nsPayload = @{
+    game = 'cyberpunk2077'
+    mods = @{
+        '100' = @{ mod = @{ name = 'Forward'; status = 'published' }; files = @{
+            files = @((& $f 1001 'Fwd' '1.3.6' 'OLD_VERSION' 100), (& $f 1002 'Fwd' '1.3.7' 'MAIN' 200))
+            file_updates = @(@{ old_file_id = 1001; new_file_id = 1002 }) } }
+        '200' = @{ mod = @{ name = 'Backward'; status = 'published' }; files = @{
+            files = @((& $f 2002 'WC' '1.4.2' 'ARCHIVED' 100), (& $f 2003 'WC' '1.4.3' 'ARCHIVED' 150), (& $f 2004 'WC' '1.4.4' 'MAIN' 300))
+            file_updates = @(@{ old_file_id = 2004; new_file_id = 2002 }, @{ old_file_id = 2002; new_file_id = 2003 }) } }
+        '300' = @{ mod = @{ name = 'Archived'; status = 'published' }; files = @{
+            files = @((& $f 3001 'Load Begone' '2.1.1a' 'ARCHIVED' 100), (& $f 3005 'Load Begone' '3.4.0' 'MAIN' 400))
+            file_updates = @() } }
+        '400' = @{ mod = @{ name = 'Patchfile'; status = 'published' }; files = @{
+            files = @((& $f 4001 'Main' '3.0' 'MAIN' 100), (& $f 4002 'Footsteps' '3.0' 'UPDATE' 120))
+            file_updates = @() } }
+        '500' = @{ mod = @{ name = 'Broken Meta'; status = 'published' }; files = @{ files = @((& $f 5001 'X' '1' 'MAIN' 1)); file_updates = @() } }
+    }
+    requirements = @{ '100' = @(@{ modId = 400; modName = 'Patchfile'; notes = '' }, @{ modId = 999; modName = 'Not Here'; notes = '' }) }
+}
+$nsJson = Join-Path $sandbox 'nexus-payload.json'
+[IO.File]::WriteAllText($nsJson, ($nsPayload | ConvertTo-Json -Depth 10))
+$savedKey = $env:NEXUS_API_KEY; Remove-Item Env:NEXUS_API_KEY -ErrorAction SilentlyContinue
+try {
+    $nsRows = @((& $nsTool -Mo2Instance $nsInst -FromJson $nsJson -Json 6>$null) -join "`n" | ConvertFrom-Json)
+    $nsText = Get-AllOutput { & $nsTool -Mo2Instance $nsInst -FromJson $nsJson -Requirements }
+} finally { if ($savedKey) { $env:NEXUS_API_KEY = $savedKey } }
+$st = @{}; foreach ($r in $nsRows) { $st[$r.Mod] = $r }
+$nsBad = @(
+    if ($st['Forward'].State -ne 'superseded' -or $st['Forward'].Detail -notmatch '1\.3\.7') { "forward chain: $($st['Forward'].State) / $($st['Forward'].Detail)" }
+    if ($st['Backward'].State -ne 'current') { "a link to an OLDER file was followed: the current MAIN was called '$($st['Backward'].State)' ($($st['Backward'].Detail))" }
+    if ($st['Archived'].State -ne 'superseded' -or $st['Archived'].Detail -notmatch '3\.4\.0') { "an ARCHIVED file with no link was not matched to the new MAIN: $($st['Archived'].State) / $($st['Archived'].Detail)" }
+    if ($st['Patchfile'].State -ne 'current') { "an UPDATE-category file was called '$($st['Patchfile'].State)'" }
+    if ($st['Broken Meta'].State -ne 'unknown' -or $st['Broken Meta'].Detail -notmatch 'corrupt') { "a form-feed meta.ini was not named: $($st['Broken Meta'].State)" }
+    if ($st['Hand Made'].State -ne 'no-id') { "a mod with no Nexus id was '$($st['Hand Made'].State)'" }
+    if ($nsText -notmatch 'Not Here \(#999\)') { 'a declared requirement with no installed mod was not reported' }
+    if ($nsText -match 'Patchfile \(#400\)\s+<-') { 'an INSTALLED requirement was reported missing' }
+)
+if ($nsBad) { Bad 'nexus status: chains only forward, archived files matched to MAIN, offline' ($nsBad -join "`n") }
+else        { Ok  'nexus status: chains only forward, archived files matched to MAIN, offline' }
 
 
 Write-Host ''
