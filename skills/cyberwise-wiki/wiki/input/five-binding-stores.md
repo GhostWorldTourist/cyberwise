@@ -17,8 +17,9 @@ All paths are relative to the game install root. Which of them exist depends on
 what is installed - the first four are each created by a framework, not by the
 base game - and **a store that is absent tells you nothing except that its
 framework or its overrides are absent.** On a virtualising install several may
-not be on disk at all while the game is closed; harvest through the manager
-instead.
+not be on disk at all while the game is closed; harvest through the manager, or
+from a laid-out copy of the profile
+([an MO2 profile can be read without MO2](/install/an-mo2-profile-can-be-read-without-mo2)).
 
 | Source | Holds | Format |
 |---|---|---|

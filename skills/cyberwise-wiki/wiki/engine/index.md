@@ -5,6 +5,9 @@ appear here only as examples.
 
 - [A .reds file on disk is not code the game is running](/engine/compiled-script-bundle) - the compiled bundle, what is in it, and the three false absences
 - [Compile-testing redscript without inventing the errors yourself](/engine/compile-testing-redscript) - three ways to manufacture thousands of errors, including the one that skips a root in total silence, and how to tell a test that ran from one that did not
+- [The redscript compiler's error dialog can be switched off only through its library](/engine/the-compiler-dialog-is-off-only-through-its-library) - scc.exe hangs unattended on a failure; scc_lib's C API has the switch, and scc logs beside the folder it compiles
+- [A failed launch compile writes no output line](/engine/a-failed-launch-compile-writes-no-output-line) - a check keyed on "saved to" skips every failed launch and reports the last good one as current
+- [A game patch breaks RED4ext first](/engine/a-game-patch-breaks-red4ext-before-anything-else) - every plugin dies with it and the compile fails with UNRESOLVED everywhere; an offline compile shows the scripts were fine
 - [An annotation target is resolved in the global scope only](/engine/annotation-targets-resolve-globally) - a module-scoped class can be named as a type but never annotated, so patching it costs a whole-file override
 - [Reading a redscript failure without trusting its own explanation](/engine/reading-a-redscript-failure) - the popup's appended guess is a heuristic, and it names mods the compiler never saw
 - [An archived redscript log is named for the run that replaced it](/engine/redscript-log-names-the-wrong-run) - the rotation trap, and how a compile test destroys the record of the last launch

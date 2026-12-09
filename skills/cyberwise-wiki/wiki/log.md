@@ -1,5 +1,26 @@
 # Log
 
+## 2026-12-08
+
+**An MO2 profile can be read without MO2** - new. The profile is plain files, and
+the game's view of it reproduces exactly: 256 of 256 archive positions on a
+263-mod profile. Four rules decide it - top line wins, the archive list is
+generated bottom-up unless `reverse_archive_load_order` is set, `1\fileid` in
+`meta.ini` is what a stray form feed erases, and MO2 reverts edits made while it
+runs.
+
+**The compiler's error dialog is off only through its library** - new. scc.exe
+has no switch; scc_lib.dll's `scc_settings_disable_error_popup` does, and a
+failing unattended compile went from a five-minute hang to under a second.
+
+**A failed launch compile writes no output line** - new. A readiness check keyed
+on "Output successfully saved" reported READY after a launch that compiled
+nothing, because only successful launches write that line.
+
+**A game patch breaks RED4ext first** - new. Patch 2.51 stopped RED4ext 1.31.1
+initialising; every plugin died and the launch compile failed with UNRESOLVED
+errors, while an offline compile of the same scripts was clean.
+
 ## 2026-12-07
 
 **Persistent-state hooks run on the job pool** - new. Grouping one mod's

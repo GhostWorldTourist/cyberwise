@@ -80,7 +80,7 @@ answer elsewhere:
 | assembly | what plays this role |
 |---|---|
 | Vortex | `vortex.deployment.json` in the game root |
-| MO2 | no single manifest; the truth is the virtual view, and it must be read through the manager |
+| MO2 | no single manifest; the profile is the record - `modlist.txt` priority plus each mod's folder and `meta.ini` - and it can be read, and laid out, without MO2 running: [an MO2 profile can be read without MO2](/install/an-mo2-profile-can-be-read-without-mo2) |
 | manual | **nothing.** There is no mapping from a deployed file to its owning mod at all - say so rather than guessing |
 
 ## Related

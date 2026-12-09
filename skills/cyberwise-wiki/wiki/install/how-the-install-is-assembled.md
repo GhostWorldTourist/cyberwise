@@ -95,8 +95,10 @@ Practical consequences on MO2:
 - "The file isn't there" is not evidence the mod isn't installed.
 - Conflict and load-order scanning must run against **MO2's own mod list and its
   virtual ordering**, not against the deployed archive folder.
-- Inspection must be run **through MO2** so it inherits the VFS, not from a
-  plain shell.
+- Inspection from a plain shell sees no mods. Either run it **through MO2** so
+  it inherits the VFS, or read the profile itself - it is plain files, and can
+  be laid out as a folder:
+  [an MO2 profile can be read without MO2](/install/an-mo2-profile-can-be-read-without-mo2).
 - Hand-editing a deployed file is pointless - Root Builder discards it on exit.
   Edit the file in MO2's mod folder instead.
 

@@ -166,10 +166,14 @@ test; do not accept the deploy as evidence.
 - **It overwrites the record of the last real launch.** The compiler rotates its
   log, so a test displaces the log for the run the game is actually running -
   see [an archived redscript log is named for the run that replaced it](/engine/redscript-log-names-the-wrong-run).
-- **On a virtualising install it must be run through the manager.** Started from
-  a plain shell it compiles a game directory the mods are not in, and reports a
-  clean build that means nothing -
-  [how the install is assembled](/install/how-the-install-is-assembled).
+- **On a virtualising install, a plain shell sees no mods.** Started from one it
+  compiles a game directory the mods are not in, and reports a clean build that
+  means nothing - [how the install is assembled](/install/how-the-install-is-assembled).
+  Compile a materialised copy of the profile instead
+  ([an MO2 profile can be laid out without MO2](/install/an-mo2-profile-can-be-read-without-mo2)).
+- **A failed compile raises a modal dialog, and the CLI cannot turn it off.**
+  Unattended, that is a hang until something kills it. See
+  [the compiler's error dialog has an off switch only in its library](/engine/the-compiler-dialog-is-off-only-through-its-library).
 
 ## Related
 
