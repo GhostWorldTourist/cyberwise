@@ -54,7 +54,15 @@ param(
     [switch] $Orphans,
 
     # Emit the graph as JSON on stdout instead of a report.
-    [switch] $Json
+    [switch] $Json,
+
+    # Read an MO2 profile instead of a Vortex deployment: which mod owns which
+    # file is rebuilt from the profile (Mo2Instance.ps1), and each file is read
+    # from inside its mod's folder - the game folder holds none of it while the
+    # game is closed. -Mo2 finds the instance; -Mo2Instance points at one.
+    [switch] $Mo2,
+    [string] $Mo2Instance,
+    [string] $Mo2Profile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,8 +77,20 @@ $ErrorActionPreference = 'Stop'
 $cwGuard = Join-Path $PSScriptRoot '..\..\cyberwise\tools\UpstreamGuard.ps1'
 if (Test-Path -LiteralPath $cwGuard) { try { . $cwGuard; Invoke-CwStartupGuard } catch { } }
 
+# --- who owns which file ----------------------------------------------------
+# Every entry: relPath, source (the owning mod), full (where to read it).
+$useMo2 = $Mo2 -or $Mo2Instance
+if ($useMo2) {
+    . (Join-Path $PSScriptRoot '..\..\cyberwise\tools\Mo2Instance.ps1')
+    $mo = Find-Mo2Instance -Path $Mo2Instance -Profile $Mo2Profile
+    $deployed = @(Get-Mo2Files -Instance $mo -NoOverwrite | ForEach-Object {
+        [pscustomobject]@{ relPath = $_.RelPath; source = $_.Mod; full = $_.Source }
+    })
+    Write-Verbose "MO2 profile: $($mo.Profile), $($deployed.Count) file(s)"
+}
+
 # --- find the game ----------------------------------------------------------
-if (-not $GameRoot) {
+if (-not $useMo2 -and -not $GameRoot) {
     $cands = [System.Collections.Generic.List[string]]::new()
     $steam = $null
     try   { $steam = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -Name InstallPath -ErrorAction Stop).InstallPath }
@@ -92,19 +112,24 @@ if (-not $GameRoot) {
     } catch { }
     foreach ($c in $cands) { if (Test-Path -LiteralPath (Join-Path $c 'bin\x64\Cyberpunk2077.exe')) { $GameRoot = $c; break } }
 }
-if (-not $GameRoot) { throw "Could not find the game. Pass -GameRoot." }
+if (-not $useMo2) {
+    if (-not $GameRoot) { throw "Could not find the game. Pass -GameRoot, or -Mo2 for Mod Organizer 2." }
 
-$manifestPath = Join-Path $GameRoot 'vortex.deployment.json'
-if (-not (Test-Path -LiteralPath $manifestPath)) {
-    throw "No vortex.deployment.json under $GameRoot - this needs a Vortex-deployed install to know who owns which file."
+    $manifestPath = Join-Path $GameRoot 'vortex.deployment.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) {
+        throw "No vortex.deployment.json under $GameRoot - this needs a Vortex-deployed install to know who owns which file. Under MO2, pass -Mo2."
+    }
+
+    Write-Verbose "manifest: $manifestPath"
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $deployed = @($manifest.files | ForEach-Object {
+        [pscustomobject]@{ relPath = $_.relPath; source = $_.source; full = (Join-Path $GameRoot $_.relPath) }
+    })
 }
-
-Write-Verbose "manifest: $manifestPath"
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
 # --- file -> owning mod -----------------------------------------------------
 $owner = @{}
-foreach ($f in $manifest.files) { $owner[$f.relPath.ToLowerInvariant()] = $f.source }
+foreach ($f in $deployed) { $owner[$f.relPath.ToLowerInvariant()] = $f.source }
 
 # Trim Vortex's decoration so the report says what a person would say.
 function Get-ShortName {
@@ -141,7 +166,7 @@ $reCetMod  = [regex]'GetMod\(\s*[''"]([^''"]+)[''"]\s*\)'
 $reRequire = [regex]'require\(\s*[''"]([^''"]+)[''"]\s*\)'
 $reCetEvt  = [regex]'registerFor(Event|AllEvents)'
 
-foreach ($entry in $manifest.files) {
+foreach ($entry in $deployed) {
     $rel = $entry.relPath
     $owningMod = $entry.source
     if (-not $modFiles.ContainsKey($owningMod)) { $modFiles[$owningMod] = 0 }
@@ -155,7 +180,7 @@ foreach ($entry in $manifest.files) {
     elseif ($ext -eq '.xl')  { if (-not $hasContent.ContainsKey($owningMod)) { $hasContent[$owningMod] = 'ships an ArchiveXL manifest' } }
 
     if ($ext -ne '.reds' -and $ext -ne '.lua') { continue }
-    $full = Join-Path $GameRoot $rel
+    $full = $entry.full
     if (-not (Test-Path -LiteralPath $full)) { continue }
     $text = [IO.File]::ReadAllText($full)
 
@@ -237,10 +262,10 @@ foreach ($owningMod in $providerMods.Keys) {
     # RED4ext plugin. Its consumers may be native code this scan cannot see, so
     # it is the shape most likely to be a false positive - flag it as such.
     $native = $false
-    foreach ($fe in $manifest.files) {
+    foreach ($fe in $deployed) {
         if ($fe.source -ne $owningMod) { continue }
         if ([IO.Path]::GetExtension($fe.relPath).ToLowerInvariant() -ne '.reds') { continue }
-        $fp = Join-Path $GameRoot $fe.relPath
+        $fp = $fe.full
         if (Test-Path -LiteralPath $fp) {
             if ([regex]::IsMatch([IO.File]::ReadAllText($fp), '(?m)^\s*(public\s+)?native\s+(class|func|struct)')) { $native = $true }
         }

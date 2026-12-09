@@ -5142,6 +5142,49 @@ $metaBad = @(
 if ($metaBad) { Bad 'mo2: meta.ini ids are read, and a form-feed-corrupted one is flagged' ($metaBad -join "`n") }
 else          { Ok  'mo2: meta.ini ids are read, and a form-feed-corrupted one is flagged' }
 
+# The two modbase tools used to REQUIRE vortex.deployment.json, so on MO2 they
+# could only throw. With -Mo2Instance they read the profile instead, and the id
+# comes from meta.ini rather than a folder name the user may have retyped.
+$modbaseInst = New-FixtureMo2 -Name 'mo2-modbase' -Reversed $true `
+    -ModList @('+User Mod', '+Lib Mod', '-Gone Mod') `
+    -Files @{
+        'User Mod' = @('r6\scripts\User\user.reds')
+        'Lib Mod'  = @('r6\scripts\Lib\lib.reds')
+        'Gone Mod' = @('r6\scripts\Gone\gone.reds')
+    }
+$mbMods = Join-Path $modbaseInst 'data\mods'
+[IO.File]::WriteAllText((Join-Path $mbMods 'Lib Mod\r6\scripts\Lib\lib.reds'), "module Lib.Core`npublic class LibThing {}`n")
+[IO.File]::WriteAllText((Join-Path $mbMods 'User Mod\r6\scripts\User\user.reds'), "import Lib.Core.*`n@wrapMethod(PlayerPuppet)`nprotected cb func OnGameAttached() -> Bool { return wrappedMethod(); }`n")
+[IO.File]::WriteAllText((Join-Path $mbMods 'Lib Mod\meta.ini'), "[General]`r`nmodid=4242`r`n[installedFiles]`r`n1\modid=4242`r`n1\fileid=99`r`n")
+# A folder name that LOOKS like a Vortex id must not beat the recorded one.
+Rename-Item -LiteralPath (Join-Path $mbMods 'User Mod') 'User Mod-1234-1-0-1700000000'
+$mbList = Join-Path $modbaseInst 'data\profiles\Main\modlist.txt'
+[IO.File]::WriteAllText($mbList, ([IO.File]::ReadAllText($mbList) -replace '\+User Mod', '+User Mod-1234-1-0-1700000000'))
+
+$invTool  = Join-Path $Root 'skills\cyberwise-modbase\tools\Get-ModInventory.ps1'
+$depTool  = Join-Path $Root 'skills\cyberwise-modbase\tools\Get-ModDependencies.ps1'
+$invRows  = @((& $invTool -Mo2Instance $modbaseInst -Json 6>$null) -join "`n" | ConvertFrom-Json)
+$depGraph = (& $depTool -Mo2Instance $modbaseInst -Json 6>$null) -join "`n" | ConvertFrom-Json
+$lib  = $invRows | Where-Object Source -eq 'Lib Mod'
+$user = $invRows | Where-Object Source -like 'User Mod*'
+$mbBad = @(
+    if (-not $lib) { 'the enabled Lib Mod is missing from the MO2 inventory' }
+    elseif ($lib.NexusModId -ne 4242 -or $lib.IdPattern -ne 'mo2-meta') { "Lib Mod's id came from '$($lib.IdPattern)' as $($lib.NexusModId), not meta.ini's 4242" }
+    if ($invRows | Where-Object Source -eq 'Gone Mod') { 'a DISABLED mod is in the inventory' }
+    if (-not $user) { 'the enabled User Mod is missing from the MO2 inventory' }
+    elseif ($null -ne $user.NexusModId) { "a folder name was trusted for an MO2 id: $($user.NexusModId)" }
+    $edge = @($depGraph.edges | Where-Object { $_.from -like 'User Mod*' -and $_.to -eq 'Lib Mod' })
+    if (-not $edge) { "the import of Lib.Core was not resolved to Lib Mod - edges: $(($depGraph.edges | ForEach-Object { "$($_.from)->$($_.to)" }) -join ', ')" }
+    elseif ($edge[0].kind -ne 'hard') { "an import is a HARD edge, reported as '$($edge[0].kind)'" }
+    # New-ModStubs sits on the inventory; -Mo2Instance must reach it.
+    $stubBundle = Join-Path $sandbox 'mo2-stubs'
+    $null = Get-AllOutput { & (Join-Path $Root 'skills\cyberwise-modbase\tools\New-ModStubs.ps1') -Mo2Instance $modbaseInst -Bundle $stubBundle }
+    $stubs = @(Get-ChildItem -LiteralPath (Join-Path $stubBundle 'mods') -Filter '*.md' -ErrorAction SilentlyContinue | Where-Object Name -ne 'index.md')
+    if ($stubs.Count -ne 2) { "New-ModStubs -Mo2Instance wrote $($stubs.Count) stub(s), expected one per enabled mod (2)" }
+)
+if ($mbBad) { Bad 'mo2: inventory and dependencies read an MO2 profile, ids from meta.ini' ($mbBad -join "`n") }
+else        { Ok  'mo2: inventory and dependencies read an MO2 profile, ids from meta.ini' }
+
 
 
 Write-Host ''

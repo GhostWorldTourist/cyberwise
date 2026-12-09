@@ -29,12 +29,31 @@
 # DERIVED with the pattern that produced it, and an absent id is reported as
 # absent rather than guessed. An id guessed wrong points every later lookup at
 # somebody else's mod page, which is worse than having none.
+#
+# MOD ORGANIZER 2
+#
+#     .\Get-ModInventory.ps1 -Mo2                         # the Cyberpunk instance, its selected profile
+#     .\Get-ModInventory.ps1 -Mo2 -Mo2Profile 'Core'      # another profile
+#     .\Get-ModInventory.ps1 -Mo2Instance 'D:\MO2'        # a portable instance
+#
+# MO2 deploys nothing, so there is no manifest - and with the game closed, the
+# game folder holds the base game alone. The equivalent fact is rebuilt from the
+# profile by Mo2Instance.ps1: enabled mods only, each file credited to the mod
+# that wins it, exactly as the virtual file system would present it. The Nexus id
+# then comes from the mod's meta.ini, which MO2 wrote at install time, and is
+# labelled 'mo2-meta' - a record, not a derivation.
 
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [string] $GameRoot,
+    [string] $GameRoot,
     [switch] $Json,
-    [string] $OutFile
+    [string] $OutFile,
+
+    # Read an MO2 profile instead of a Vortex deployment. -Mo2 finds the
+    # instance on its own; -Mo2Instance points at one (a portable install).
+    [switch] $Mo2,
+    [string] $Mo2Instance,
+    [string] $Mo2Profile
 )
 
 # --- upstream guard ---------------------------------------------------------
@@ -46,16 +65,34 @@ if (Test-Path -LiteralPath $cwGuard) { try { . $cwGuard; Invoke-CwStartupGuard }
 
 
 $ErrorActionPreference = 'Stop'
-if (-not (Test-Path -LiteralPath $GameRoot)) { throw "no such game root: $GameRoot" }
 
-$manifestPath = Join-Path $GameRoot 'vortex.deployment.json'
-if (-not (Test-Path -LiteralPath $manifestPath)) {
-    throw "no vortex.deployment.json at $manifestPath - this install is not Vortex-deployed, or has never been deployed"
+$useMo2 = $Mo2 -or $Mo2Instance
+$mo2Meta = @{}
+if ($useMo2) {
+    . (Join-Path $PSScriptRoot '..\..\cyberwise\tools\Mo2Instance.ps1')
+    $mo = Find-Mo2Instance -Path $Mo2Instance -Profile $Mo2Profile
+    # overwrite\ is what the GAME wrote - logs, caches - and belongs to no mod.
+    $files = @(Get-Mo2Files -Instance $mo -NoOverwrite | ForEach-Object {
+        [pscustomobject]@{ relPath = $_.RelPath; source = $_.Mod }
+    })
+    foreach ($m in @($files | ForEach-Object source | Sort-Object -Unique)) {
+        $mo2Meta[$m] = Get-Mo2ModMeta -Instance $mo -Mod $m
+    }
+    $manifest = [pscustomobject]@{ deploymentTime = "MO2 profile '$($mo.Profile)' (rebuilt, not deployed)" }
+    if ($files.Count -eq 0) { throw "MO2 profile '$($mo.Profile)' enables no mod with any files" }
+} else {
+    if (-not $GameRoot) { throw 'pass -GameRoot for a Vortex install, or -Mo2 for Mod Organizer 2' }
+    if (-not (Test-Path -LiteralPath $GameRoot)) { throw "no such game root: $GameRoot" }
+
+    $manifestPath = Join-Path $GameRoot 'vortex.deployment.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) {
+        throw "no vortex.deployment.json at $manifestPath - this install is not Vortex-deployed, or has never been deployed. Under MO2, pass -Mo2 instead."
+    }
+
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $files = @($manifest.files)
+    if ($files.Count -eq 0) { throw 'the deployment manifest lists no files' }
 }
-
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-$files = @($manifest.files)
-if ($files.Count -eq 0) { throw 'the deployment manifest lists no files' }
 
 # Which layer a relative path belongs to. Kept in step with the "Know where each
 # kind of mod lives" table in the cyberwise front door - a path that falls
@@ -156,7 +193,12 @@ foreach ($f in $files) {
 
 $rows = foreach ($src in ($bySource.Keys | Sort-Object)) {
     $e = $bySource[$src]
-    $idPair = Get-NexusId $src
+    # Under MO2 the id is RECORDED in meta.ini, so it wins over anything a
+    # folder name suggests - MO2 folder names are whatever the user typed.
+    $meta = if ($useMo2) { $mo2Meta[$src] } else { $null }
+    $idPair = if ($meta -and $meta.ModId) { @($meta.ModId, 'mo2-meta') }
+              elseif ($useMo2) { @($null, 'none') }
+              else { Get-NexusId $src }
     [pscustomobject]@{
         Source      = $e.Source
         NexusModId  = $idPair[0]
@@ -194,6 +236,10 @@ Write-Host ('  from ' + $files.Count + ' deployed file(s), manifest written ' + 
 Write-Host ('  Nexus id derived for ' + $withId.Count + ' of ' + $rows.Count) -ForegroundColor DarkGray
 if ($unowned -gt 0) {
     Write-Host ('  ' + $unowned + ' file(s) have no source and belong to no mod') -ForegroundColor Yellow
+}
+$corrupt = @($mo2Meta.Values | Where-Object { $_ -and $_.Corrupt } | ForEach-Object Mod)
+if ($corrupt.Count) {
+    Write-Host ('  ' + $corrupt.Count + ' meta.ini file(s) contain a control character, so MO2 cannot read which Nexus file is installed: ' + (($corrupt | Select-Object -First 5) -join ', ') + $(if ($corrupt.Count -gt 5) { ', ...' })) -ForegroundColor Yellow
 }
 Write-Host ''
 Write-Host 'by layer:' -ForegroundColor Cyan

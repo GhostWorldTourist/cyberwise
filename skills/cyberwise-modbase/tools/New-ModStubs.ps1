@@ -2,6 +2,7 @@
 #
 #     .\New-ModStubs.ps1 -GameRoot '<path>'
 #     .\New-ModStubs.ps1 -GameRoot '<path>' -WhatIf
+#     .\New-ModStubs.ps1 -Mo2                         # an MO2 profile
 #
 # WRITES INTO THE USER BUNDLE ONLY. Every article this produces describes a
 # specific mod, which makes all of it user-only and none of it shippable. The
@@ -22,7 +23,12 @@
 
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [Parameter(Mandatory)] [string] $GameRoot,
+    [string] $GameRoot,
+
+    # Read an MO2 profile instead of a Vortex manifest - see Get-ModInventory.ps1.
+    [switch] $Mo2,
+    [string] $Mo2Instance,
+    [string] $Mo2Profile,
 
     [string] $Bundle = (Join-Path $env:USERPROFILE 'Saved Games\CD Projekt Red\Cyberpunk 2077\Cyberwise\wiki'),
 
@@ -44,7 +50,11 @@ $ErrorActionPreference = 'Stop'
 $inventoryTool = Join-Path $PSScriptRoot 'Get-ModInventory.ps1'
 if (-not (Test-Path -LiteralPath $inventoryTool)) { throw "missing $inventoryTool" }
 
-$rows = & $inventoryTool -GameRoot $GameRoot -Json | ConvertFrom-Json
+$invArgs = @{ Json = $true }
+if ($Mo2 -or $Mo2Instance) { $invArgs.Mo2 = $true; if ($Mo2Instance) { $invArgs.Mo2Instance = $Mo2Instance }; if ($Mo2Profile) { $invArgs.Mo2Profile = $Mo2Profile } }
+elseif ($GameRoot) { $invArgs.GameRoot = $GameRoot }
+else { throw 'pass -GameRoot for a Vortex install, or -Mo2 for an MO2 profile' }
+$rows = & $inventoryTool @invArgs | ConvertFrom-Json
 $rows = @($rows)
 if ($rows.Count -eq 0) { throw 'inventory returned nothing' }
 
