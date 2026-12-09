@@ -53,6 +53,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $GameRoot 'bin\x64\Cyberpunk2077.exe
     throw "No Cyberpunk2077.exe under '$GameRoot'. Pass -GameRoot 'X:\path\to\Cyberpunk 2077'."
 }
 
+. (Join-Path $PSScriptRoot 'Mo2Instance.ps1')   # ConvertFrom-CwLoggedPath
+
 $scriptDir = Join-Path $GameRoot 'r6\scripts'
 $logDir    = Join-Path $GameRoot 'r6\logs'
 
@@ -87,7 +89,11 @@ function Get-RedscriptRuns {
 
         $text   = Get-Content -LiteralPath $f.FullName -Raw
         $output = $null
-        if ($text -match '(?m)Output successfully saved to (.+?)\s*$') { $output = $matches[1] }
+        if ($text -match '(?m)Output successfully saved to (.+?)\s*$') {
+            # Under an MO2 view the log names the VIRTUAL game path; map it
+            # onto the view, or a real launch reads as a compile test.
+            $output = ConvertFrom-CwLoggedPath -GameRoot $GameRoot -Path $matches[1]
+        }
 
         [pscustomobject]@{
             File     = $f.Name

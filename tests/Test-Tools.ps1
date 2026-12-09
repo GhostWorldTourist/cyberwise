@@ -5185,6 +5185,73 @@ $mbBad = @(
 if ($mbBad) { Bad 'mo2: inventory and dependencies read an MO2 profile, ids from meta.ini' ($mbBad -join "`n") }
 else        { Ok  'mo2: inventory and dependencies read an MO2 profile, ids from meta.ini' }
 
+# THE VIEW. Every -GameRoot tool works on it unchanged, so what matters is that
+# it is the game's view (winners, overwrite, the archive list the NEXT launch
+# would write) and that it is SAFE: a tool writing into it must never reach a
+# mod's own file, which a hardlinked script or config would allow.
+$viewTool = Join-Path $Root 'skills\cyberwise\tools\Expand-Mo2View.ps1'
+$viewInst = New-FixtureMo2 -Name 'mo2-view' -Reversed $true -ModList $moList -Files $moFiles
+$viewOut  = Join-Path $sandbox 'mo2-view-out'
+$viewLog  = Get-AllOutput { & $viewTool -Out $viewOut -Instance $viewInst }
+$vSharedSrc = Join-Path $viewInst 'data\mods\Top Mod\r6\scripts\shared.reds'
+$viewBad = @(
+    if (-not (Test-Path -LiteralPath (Join-Path $viewOut 'bin\x64\Cyberpunk2077.exe'))) { 'the view has no exe, so every -GameRoot tool will refuse it' }
+    if (-not (Test-Path -LiteralPath (Join-Path $viewOut 'r6\config\base.xml'))) { "the base game's r6\config is missing from the view" }
+    if (-not (Test-Path -LiteralPath (Join-Path $viewOut 'cyberwise.view.json'))) { 'no cyberwise.view.json, so the view cannot be recognised or safely rebuilt' }
+    $vs = Join-Path $viewOut 'r6\scripts\shared.reds'
+    if (-not (Test-Path -LiteralPath $vs)) { 'a winning mod file is missing from the view' }
+    elseif ((Get-Content -LiteralPath $vs -Raw) -ne 'Top Mod') { "the view holds the wrong mod's copy of a contested file: '$(Get-Content -LiteralPath $vs -Raw)'" }
+    else {
+        # Write through the view; the mod's own copy must not change.
+        [IO.File]::WriteAllText($vs, 'edited in the view')
+        if ((Get-Content -LiteralPath $vSharedSrc -Raw) -ne 'Top Mod') { "WRITING INTO THE VIEW CHANGED THE MOD'S OWN FILE - a script was linked, not copied" }
+    }
+    if ((Get-Content -LiteralPath (Join-Path $viewOut 'r6\scripts\over.reds') -Raw) -ne 'overwrite') { 'overwrite\ did not land on top in the view' }
+    $ml = Join-Path $viewOut 'archive\pc\mod\modlist.txt'
+    if (-not (Test-Path -LiteralPath $ml)) { 'no archive modlist.txt was generated' }
+    elseif (((([IO.File]::ReadAllText($ml)) -split "`n") -join ',') -ne 'top.archive,bottom.archive') { "generated archive order: $(([IO.File]::ReadAllText($ml) -split "`n") -join ',')" }
+)
+# Same volume (both under the sandbox), so the archive must be a LINK: the
+# whole point of linking is that 14 GB is not copied.
+$linkInfo = (& fsutil hardlink list (Join-Path $viewOut 'archive\pc\mod\top.archive') 2>$null) -join "`n"
+if (($linkInfo -split "`n" | Where-Object { $_ }).Count -lt 2) { $viewBad += 'an archive on the same volume was copied, not hardlinked' }
+if ($viewBad) { Bad 'mo2 view: winners and overwrite land, archives link, everything else copies' ($viewBad -join "`n") }
+else          { Ok  'mo2 view: winners and overwrite land, archives link, everything else copies' }
+
+# It rebuilds from scratch, so it must refuse to clear a folder it did not make.
+$notAView = Join-Path $sandbox 'not-a-view'
+New-Item -ItemType Directory -Path $notAView -Force | Out-Null
+[IO.File]::WriteAllText((Join-Path $notAView 'precious.txt'), 'keep me')
+$refused = $false
+try { & $viewTool -Out $notAView -Instance $viewInst *>$null } catch { $refused = $true }
+if (-not $refused -or -not (Test-Path -LiteralPath (Join-Path $notAView 'precious.txt'))) {
+    Bad 'mo2 view: a non-empty folder it did not build is never cleared' "refused=$refused, precious.txt survives=$(Test-Path -LiteralPath (Join-Path $notAView 'precious.txt'))"
+} else { Ok 'mo2 view: a non-empty folder it did not build is never cleared' }
+
+# A log in the view names the VIRTUAL game path. Mapped, a launch is a launch;
+# and a launch that FAILED - which writes no "Output successfully saved" line -
+# must be reported as the current state, not skipped in favour of the last
+# success. Both are real: the second reported READY on a patch day when every
+# .reds mod was off.
+$viewGameReal = (([IO.File]::ReadAllText((Join-Path $viewOut 'cyberwise.view.json'))) | ConvertFrom-Json).gameRoot
+$mapped = ConvertFrom-CwLoggedPath -GameRoot $viewOut -Path (Join-Path $viewGameReal 'r6\cache\final.redscripts')
+$logsDir = Join-Path $viewOut 'r6\logs'
+New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
+[IO.File]::WriteAllText((Join-Path $logsDir 'redscript_r2026-12-07_22-00-00.log'),
+    "[INFO - Mon, 7 Dec 2026 21:00:00 -0500] Compiling files in $viewGameReal\r6\scripts:`n[INFO - Mon, 7 Dec 2026 21:00:02 -0500] Compilation complete`n[INFO - Mon, 7 Dec 2026 21:00:02 -0500] Output successfully saved to $viewGameReal\r6\cache\modded\final.redscripts.modded`n")
+[IO.File]::WriteAllText((Join-Path $logsDir 'redscript_rCURRENT.log'),
+    "[INFO - Tue, 8 Dec 2026 21:38:01 -0500] Compiling files in $viewGameReal\r6\scripts:`n[ERROR - Tue, 8 Dec 2026 21:38:03 -0500] [UNRESOLVED_REF] At x.reds:1:1:`n[ERROR - Tue, 8 Dec 2026 21:38:20 -0500] REDScript compilation has failed.`n")
+$readyTool = Join-Path $Root 'skills\cyberwise\tools\Test-InstallReady.ps1'
+$readyOut = Get-AllOutput { & $readyTool -GameRoot $viewOut }
+$logBad = @(
+    if ($mapped -ne (Join-Path $viewOut 'r6\cache\final.redscripts')) { "a logged game path was not rebased onto the view: $mapped" }
+    if ((ConvertFrom-CwLoggedPath -GameRoot $viewOut -Path 'X:\elsewhere\f.txt') -ne 'X:\elsewhere\f.txt') { 'a path outside the game was rewritten' }
+    if ($readyOut -notmatch '2026-12-08 21:38\) did not complete') { "a FAILED launch newer than the last success was not reported:`n$readyOut" }
+    if ($readyOut -match 'compiled cleanly') { 'the readiness check reported the older success as current' }
+)
+if ($logBad) { Bad 'mo2 view: logged paths map onto the view, and a failed launch is the current state' ($logBad -join "`n") }
+else         { Ok  'mo2 view: logged paths map onto the view, and a failed launch is the current state' }
+
 
 
 Write-Host ''

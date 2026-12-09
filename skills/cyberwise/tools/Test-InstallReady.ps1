@@ -73,6 +73,7 @@ if ($gameUp) {
 # redscript is an all-or-nothing gate: if the last compile failed, EVERY .reds
 # mod is off with no sign in game. It is the single highest-value check here,
 # and it is a log read.
+. (Join-Path $PSScriptRoot 'Mo2Instance.ps1')   # ConvertFrom-CwLoggedPath
 $logDir = Join-Path $GameRoot 'r6\logs'
 $lastRun = $null
 if (Test-Path -LiteralPath $logDir) {
@@ -83,11 +84,30 @@ if (Test-Path -LiteralPath $logDir) {
             try { $when = [datetime]::Parse($matches[1], [Globalization.CultureInfo]::InvariantCulture) } catch { }
         }
         $text = Get-Content -LiteralPath $f.FullName -Raw
-        $out = if ($text -match '(?m)Output successfully saved to (.+?)\s*$') { $matches[1] } else { $null }
+        # Mapped through ConvertFrom-CwLoggedPath: under an MO2 view the log
+        # names the virtual game path, which is outside the view.
+        $out = if ($text -match '(?m)Output successfully saved to (.+?)\s*$') { ConvertFrom-CwLoggedPath -GameRoot $GameRoot -Path $matches[1] } else { $null }
         # Only a run that wrote INSIDE the game directory is a real launch; a
         # compile test writes to a temp folder and overwrites the current log.
-        $isLaunch = $out -and ([IO.Path]::GetFullPath($out)).StartsWith(
-            ([IO.Path]::GetFullPath($GameRoot).TrimEnd([char]92) + [char]92), [StringComparison]::OrdinalIgnoreCase)
+        #
+        # A FAILED launch writes nothing, so it has no "Output successfully
+        # saved to" line at all - and keying on that line alone skipped every
+        # failure and reported the last SUCCESS as current. That happened on a
+        # patch day: the game updated, every RED4ext plugin stopped loading, the
+        # launch-time compile failed with hundreds of errors, and this said the
+        # install was READY, citing the day before. The other half of the
+        # evidence is what was compiled: a launch compiles the game's own
+        # r6\scripts; a compile test points scc at a folder of its own.
+        $inGame = {
+            param([string] $p)
+            if (-not $p) { return $false }
+            try {
+                return ([IO.Path]::GetFullPath($p)).StartsWith(
+                    ([IO.Path]::GetFullPath($GameRoot).TrimEnd([char]92) + [char]92), [StringComparison]::OrdinalIgnoreCase)
+            } catch { return $false }
+        }
+        $compiled = if ($text -match '(?m)Compiling files in (.+?):?\s*$') { ConvertFrom-CwLoggedPath -GameRoot $GameRoot -Path $matches[1] } else { $null }
+        $isLaunch = (& $inGame $out) -or (-not $out -and (& $inGame $compiled))
         if ($isLaunch -and (-not $lastRun -or $when -gt $lastRun.When)) {
             $lastRun = [pscustomobject]@{ When = $when; Output = $out; Ok = ($text -match 'Compilation complete') }
         }
