@@ -1,5 +1,23 @@
 # Log
 
+## 2026-12-07
+
+**Persistent-state hooks run on the job pool** - new. Grouping one mod's
+LogChannel lines by thread id showed device and puppet persistent-state methods
+(GameAttached, GetAccessPoints, GetPuppets, FinalizeNetrunnerDive) called from
+up to 16 threads, several in the same second. A registry array on a
+ScriptableSystem pushed to from those hooks can reallocate concurrently and
+corrupt the heap; route the write through a queued request instead.
+
+## 2026-11-12
+
+**A long method chain stack-overflows redscript** - new. On patch 2.5, redscript
+0.5.32 recursed once per link of a fluent `.AddTarget()` chain; one mod's
+128+-link chain exhausted the stack, scc exited 0xC00000FD with no error text,
+and 55 real errors elsewhere in the load order stayed invisible until the chain
+was flattened. A harness that compiles a folder not named `scripts` reproduces
+none of it.
+
 ## 2026-09-17
 
 **In an .xl, position decides whether a path must exist** - new, and it is a

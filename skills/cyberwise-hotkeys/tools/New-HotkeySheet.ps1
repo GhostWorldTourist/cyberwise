@@ -661,19 +661,23 @@ function Format-GameAction {
 # button is dead - that disagreement would be the finding contradicting itself.
 function Get-DoesHtml {
     param($M, [switch]$Compact)
-    if ($M.Hits.Count) {
-        return (($M.Hits | Sort-Object Mod, Action | ForEach-Object {
-            "<span class=""pd"">$(esc $_.Action)<em>$(esc $_.Mod)</em></span>"
-        }) -join '')
-    }
-    # Nothing in the mod stores claims it, but the BASE GAME might - and saying
-    # "does nothing in game" about a key the game itself binds is the worst
-    # thing this sheet can do, because it reads as a finding.
-    if ($M.VanillaHits.Count) {
-        return (($M.VanillaHits | ForEach-Object {
-            "<span class=""pd"">$(esc (Format-GameAction $_.Action))<em>base game</em></span>"
-        }) -join '')
-    }
+    # Mod claims AND base-game claims, always both. This used to return the mod
+    # hits alone whenever any existed, so a key bound by the game AND a mod lost
+    # the game's action (G5 sending X showed "Sleep in vehicle", not "Use
+    # consumable"). What a button does includes what the game does with it.
+    #
+    # BASE GAME FIRST, mods after (owner's preference, 2026-12-06): the game's
+    # own action is the one that always fires, so it is the line to read first.
+    $parts = @()
+    # Saying "does nothing in game" about a key the game itself binds is the
+    # worst thing this sheet can do, because it reads as a finding.
+    $parts += @($M.VanillaHits | ForEach-Object {
+        "<span class=""pd"">$(esc (Format-GameAction $_.Action))<em>base game</em></span>"
+    })
+    $parts += @($M.Hits | Where-Object { $_.System -ne 'base game' } | Sort-Object Mod, Action | ForEach-Object {
+        "<span class=""pd"">$(esc $_.Action)<em>$(esc $_.Mod)</em></span>"
+    })
+    if ($parts.Count) { return ($parts -join '') }
     if ($M.Assigned) {
         if ($Compact) { return '<span class="pd pnone">nothing binds this key<em>does nothing in game</em></span>' }
         return '<span class="pd pnone">nothing on disk binds this key<em>this button does nothing in game</em></span>'
@@ -954,11 +958,12 @@ if ($Md) {
         [void]$mb.AppendLine('| Button | Sends | What that key does |')
         [void]$mb.AppendLine('| --- | --- | --- |')
         foreach ($m in $mdMouse) {
-            $does = if ($m.Hits.Count) {
-                (($m.Hits | Sort-Object Mod, Action | ForEach-Object { "$(& $cell $_.Action) ($(& $cell $_.Mod))" }) -join '; ')
-            } elseif ($m.VanillaHits.Count) {
-                (($m.VanillaHits | ForEach-Object { "$(& $cell (Format-GameAction $_.Action)) (base game)" }) -join '; ')
-            } elseif ($m.Assigned) { '**nothing on disk binds this key**' }
+            # Base game first, then mods - same rule as Get-DoesHtml.
+            $doesParts = @($m.VanillaHits | ForEach-Object { "$(& $cell (Format-GameAction $_.Action)) (base game)" }) +
+                         @($m.Hits | Where-Object { $_.System -ne 'base game' } | Sort-Object Mod, Action |
+                           ForEach-Object { "$(& $cell $_.Action) ($(& $cell $_.Mod))" })
+            $does = if ($doesParts.Count) { $doesParts -join '; ' }
+            elseif ($m.Assigned) { '**nothing on disk binds this key**' }
             else { 'on no button; nothing binds the key either' }
             $btn = if ($m.Assigned) { "$(& $cell $m.Button) - $(& $cell $m.Label)" } else { "- $(& $cell $m.Label)" }
             [void]$mb.AppendLine("| $btn | $(& $code $m.Key) | $does |")

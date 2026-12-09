@@ -1190,6 +1190,54 @@ $joinBad = @(
 if ($joinBad) { Bad 'mouse: the button -> key -> binding join resolves, and names dead buttons' ($joinBad -join "`n") }
 else          { Ok  'mouse: the button -> key -> binding join resolves, and names dead buttons' }
 
+# A KEY BOUND BY THE GAME AND BY A MOD SHOWS BOTH, GAME FIRST.
+#
+# The sheet used to print the mod's action alone whenever a mod claimed the key,
+# so a thumb button sending X read "Sleep in vehicle" when what it ALSO does -
+# every time, unconditionally - is "Use consumable". What a button does includes
+# what the game does with it, and the owner asked for the game's line first
+# (2026-12-06) because that is the one that always fires.
+#
+# Own copy of the fixture, so the extra vanilla claim cannot shift what the
+# tests above see: here the base game ALSO binds F7, the key G1 sends.
+$hkBoth = Join-Path $sandbox 'hotkeys-both'
+Copy-Item -LiteralPath $hk -Destination $hkBoth -Recurse -Force
+Set-Content -LiteralPath (Join-Path $hkBoth 'r6\config\inputUserMappings.xml') @'
+<?xml version="1.0" encoding="UTF-8"?>
+<bindings>
+  <mapping name="QuickSave" type="Button">
+    <button id="IK_F7" overridableUI="quickSave"/>
+  </mapping>
+</bindings>
+'@
+$bothMd   = Join-Path $sandbox 'hotkeys-both.md'
+$bothHtml = Join-Path $sandbox 'hotkeys-both.html'
+$null = Get-AllOutput { & $sheetTool -GameRoot $hkBoth -Out $bothHtml -Md $bothMd -MouseProfileRoot $cueRoot -WikiBundle $cueEmpty }
+$bothMdText   = Get-Content -LiteralPath $bothMd -Raw
+$bothHtmlText = Get-Content -LiteralPath $bothHtml -Raw
+$g1Md = ([regex]::Match($bothMdText, '(?m)^\| G1[^\r\n]*')).Value
+$bothBad = @(
+    if (-not $g1Md) { 'no G1 row in the markdown sheet' }
+    else {
+        $gi = $g1Md.IndexOf('(base game)')
+        if ($gi -lt 0) { "the base game's own action on F7 is missing from G1: $g1Md" }
+        elseif ($g1Md -notmatch '(?i)Quick save \(base game\)') { "the base game action is not named: $g1Md" }
+        # Something other than the base game must ALSO be there, and AFTER it.
+        $rest = $g1Md.Substring($gi + '(base game)'.Length)
+        if ($rest -notmatch ';\s*\S+[^|]*\([^)]+\)') { "the mod's action on F7 was dropped, or came before the game's: $g1Md" }
+    }
+    # The HTML path is a separate renderer and has to agree.
+    $hrow = [regex]::Match($bothHtmlText, '(?s)data-hid="button: G1".*?</div>').Value
+    if (-not $hrow) { 'no G1 row in the HTML sheet' }
+    else {
+        $ems = @([regex]::Matches($hrow, '<em>([^<]*)</em>') | ForEach-Object { $_.Groups[1].Value })
+        if ($ems.Count -lt 2)          { "the HTML G1 row carries $($ems.Count) attribution(s), not the game's AND the mod's" }
+        elseif ($ems[0] -ne 'base game') { "the HTML G1 row puts '$($ems[0])' before the base game" }
+    }
+)
+if ($bothBad) { Bad 'sheet: a key the game AND a mod bind shows both, base game first' ($bothBad -join "`n") }
+else          { Ok  'sheet: a key the game AND a mod bind shows both, base game first' }
+
 # ------------------------------------------- where the buttons physically are
 #
 # A pad is an ARRANGEMENT. A flat list of twelve rows throws away the one

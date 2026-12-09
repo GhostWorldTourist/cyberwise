@@ -121,7 +121,9 @@ the style it reserves for findings.
 splits them: one set answers *is this key claimed by anything*, the other is
 filtered for display. A button whose key only the base game claims is shown with
 what the game does with it, attributed to the base game, and is never marked
-dead. **If you add another "is this key bound?" question anywhere, ask it of the
+dead. A key claimed by the game AND a mod shows **both, base game first**: the
+game's action fires every time, so it is the line to read first, and printing
+the mod's alone hid "Use consumable" behind "Sleep in vehicle". **If you add another "is this key bound?" question anywhere, ask it of the
 full set, not the displayed one.**
 There is a sharper reason to keep it reachable: **a mod can change what a vanilla
 mapping does without registering a key of its own**, so the key somebody presses
