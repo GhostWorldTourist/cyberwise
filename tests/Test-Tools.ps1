@@ -5252,6 +5252,106 @@ $logBad = @(
 if ($logBad) { Bad 'mo2 view: logged paths map onto the view, and a failed launch is the current state' ($logBad -join "`n") }
 else         { Ok  'mo2 view: logged paths map onto the view, and a failed launch is the current state' }
 
+# ============================================================ compile =====
+#
+# Invoke-ScriptCompile runs the real compiler against the real install, which a
+# test cannot. What a test CAN pin is everything around the compiler, and that
+# is where every hand-run of it went wrong: what it is pointed at, what it is
+# never allowed to write, and how its output is read. -Scc swaps in a stand-in
+# that records its arguments and replays a canned log - which also forces the
+# CLI route, since a stand-in has no scc_lib.dll.
+
+$compTool = Join-Path $Root 'skills\cyberwise\tools\Invoke-ScriptCompile.ps1'
+$cg = Join-Path $sandbox 'compile-game'
+foreach ($d in 'r6\scripts\ModA', 'r6\cache', 'red4ext\plugins\Codeware\scripts', 'red4ext\plugins\NativeOnly') {
+    New-Item -ItemType Directory -Path (Join-Path $cg $d) -Force | Out-Null
+}
+[IO.File]::WriteAllText((Join-Path $cg 'r6\scripts\ModA\a.reds'), 'func A() {}')
+[IO.File]::WriteAllText((Join-Path $cg 'r6\scripts\ModA\notes.txt'), 'not a source')
+[IO.File]::WriteAllText((Join-Path $cg 'r6\cache\final.redscripts'), 'vanilla')
+[IO.File]::WriteAllText((Join-Path $cg 'red4ext\plugins\Codeware\scripts\c.reds'), 'module Codeware')
+[IO.File]::WriteAllText((Join-Path $cg 'red4ext\plugins\NativeOnly\x.dll'), 'MZ')
+# Owners come from a view ledger, so an error can be named by its MO2 mod.
+[IO.File]::WriteAllText((Join-Path $cg 'cyberwise.view.json'),
+    (@{ schema = 'cyberwise.mo2view/1'; gameRoot = 'X:\elsewhere'; files = @(@{ relPath = 'r6\scripts\ModA\a.reds'; source = 'Mod A (MO2 name)'; how = 'copy' }) } | ConvertTo-Json -Depth 4))
+$cgBefore = @(Get-ChildItem -LiteralPath $cg -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
+
+function New-SccStub {
+    param([string] $Name, [string] $Log, [int] $Exit = 0, [switch] $Hang)
+    $d = Join-Path $sandbox "scc-$Name"
+    New-Item -ItemType Directory -Path $d -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $d 'canned.log'), $Log)
+    $body = @('@echo off', ('echo %* > "' + (Join-Path $d 'args.txt') + '"'), ('type "' + (Join-Path $d 'canned.log') + '"'))
+    if ($Hang) { $body += 'ping -n 60 127.0.0.1 > nul' }
+    $body += "exit /b $Exit"
+    $stub = Join-Path $d 'scc.cmd'
+    [IO.File]::WriteAllLines($stub, [string[]]$body)
+    return $stub
+}
+
+$cw = Join-Path $sandbox 'compile-work'
+$mirror = Join-Path $cw 'r6\scripts'
+$failLog = @"
+[INFO - Tue, 8 Dec 2026 21:38:01 -0500] Compiling files in $mirror`:
+ModA\a.reds
+[ERROR - Tue, 8 Dec 2026 21:38:03 -0500] [UNRESOLVED_REF] At $mirror\ModA\a.reds:4:1:
+@addMethod(TweakDBManager)
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+unresolved reference 'TweakDBManager'
+
+[ERROR - Tue, 8 Dec 2026 21:38:03 -0500] [UNRESOLVED_REF] At $mirror\ModA\a.reds:4:1:
+@addMethod(TweakDBManager)
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+unresolved reference 'TweakDBManager'
+
+[ERROR - Tue, 8 Dec 2026 21:38:20 -0500] REDScript compilation has failed.
+"@
+$stubFail = New-SccStub -Name 'fail' -Log $failLog -Exit 1
+$failRes = (& $compTool -GameRoot $cg -Scc $stubFail -WorkDir $cw -Json 6>$null) -join "`n" | ConvertFrom-Json
+$stubArgs = [IO.File]::ReadAllText((Join-Path $sandbox 'scc-fail\args.txt'))
+$pathsTxt = @(Get-Content -LiteralPath (Join-Path $cw 'paths.txt'))
+$cgAfter  = @(Get-ChildItem -LiteralPath $cg -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
+$compBad = @(
+    # Trap 1: scc writes its log beside what it compiles. Never the install.
+    if (Compare-Object $cgBefore $cgAfter) { 'something under -GameRoot was written or changed' }
+    if ($stubArgs -notmatch [regex]::Escape("-compile `"$mirror`"")) { "scc was not pointed at the sandbox mirror: $stubArgs" }
+    # Trap 2: the mirror must be called `scripts`, or scc compiles almost nothing.
+    if ((Split-Path -Leaf $mirror) -ne 'scripts' -or -not (Test-Path -LiteralPath (Join-Path $mirror 'ModA\a.reds'))) { 'the sources were not mirrored into a folder named scripts' }
+    if (Test-Path -LiteralPath (Join-Path $mirror 'ModA\notes.txt')) { 'non-source files were mirrored' }
+    # Trap 3: plugin roots with .reds in the paths file; r6\scripts never.
+    if ($pathsTxt -notcontains (Join-Path $cg 'red4ext\plugins\Codeware')) { "the Codeware plugin root is missing from the paths file: $($pathsTxt -join '; ')" }
+    if ($pathsTxt | Where-Object { $_ -match 'NativeOnly' }) { 'a plugin folder with no .reds was listed' }
+    if ($pathsTxt | Where-Object { $_ -match 'r6\\scripts' }) { 'r6\scripts was listed in the paths file - every symbol would be defined twice' }
+    if ($failRes.Verdict -ne 'FAILED') { "verdict '$($failRes.Verdict)' for a failing compile" }
+    if (@($failRes.Errors).Count -ne 1) { "the same block on the log and console must count once; got $(@($failRes.Errors).Count)" }
+    elseif ($failRes.Errors[0].Message -ne "unresolved reference 'TweakDBManager'") { "the message is the block's last line, got '$($failRes.Errors[0].Message)'" }
+    elseif ($failRes.Errors[0].Mod -ne 'Mod A (MO2 name)') { "the error was attributed to '$($failRes.Errors[0].Mod)', not the mod in the ledger" }
+)
+if ($compBad) { Bad 'compile: never writes the install, mirrors to scripts, attributes errors to mods' ($compBad -join "`n") }
+else          { Ok  'compile: never writes the install, mirrors to scripts, attributes errors to mods' }
+
+# A stack overflow ends the compile BEFORE any diagnostic: zero errors there is
+# not a pass. And a hung compiler - the modal dialog - must be killed and
+# called a timeout, promptly, not waited on.
+$stubCrash = New-SccStub -Name 'crash' -Log "thread 'main' has overflowed its stack`n" -Exit -1073741571
+$crashRes = (& $compTool -GameRoot $cg -Scc $stubCrash -Json 6>$null) -join "`n" | ConvertFrom-Json
+$stubHang = New-SccStub -Name 'hang' -Log "[INFO] Compiling`n" -Hang
+$hangSw = [Diagnostics.Stopwatch]::StartNew()
+$hangRes = (& $compTool -GameRoot $cg -Scc $stubHang -TimeoutSeconds 3 -Json 6>$null) -join "`n" | ConvertFrom-Json
+$hangSw.Stop()
+$crashBad = @(
+    if ($crashRes.Verdict -ne 'CRASHED') { "a stack overflow with no diagnostics was reported as '$($crashRes.Verdict)'" }
+    if ($hangRes.Verdict -ne 'TIMEOUT') { "a hung compiler was reported as '$($hangRes.Verdict)'" }
+    if ($hangSw.Elapsed.TotalSeconds -gt 30) { "the timeout did not fire promptly: $([int]$hangSw.Elapsed.TotalSeconds)s for a 3s limit" }
+    if (Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Directory -Filter 'cw-compile-*' |
+        Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-2) -and (Test-Path -LiteralPath (Join-Path $_.FullName 'paths.txt')) -and
+                       ([IO.File]::ReadAllText((Join-Path $_.FullName 'paths.txt')) -match [regex]::Escape($cg)) }) {
+        'a default sandbox was left behind in %TEMP%'
+    }
+)
+if ($crashBad) { Bad 'compile: a stack overflow is CRASHED, a hang is killed as TIMEOUT' ($crashBad -join "`n") }
+else           { Ok  'compile: a stack overflow is CRASHED, a hang is killed as TIMEOUT' }
+
 
 
 Write-Host ''
