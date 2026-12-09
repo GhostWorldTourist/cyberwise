@@ -5352,6 +5352,91 @@ $crashBad = @(
 if ($crashBad) { Bad 'compile: a stack overflow is CRASHED, a hang is killed as TIMEOUT' ($crashBad -join "`n") }
 else           { Ok  'compile: a stack overflow is CRASHED, a hang is killed as TIMEOUT' }
 
+# ============================================================ install =====
+#
+# Install-Mo2Mod replaces a hand-written installer that put a FORM FEED into the
+# fileid line of 127 meta.ini files. So the first thing pinned is the literal
+# text MO2 reads; then placement BY RELATION in modlist.txt; then that every
+# refusal happens before anything is written.
+
+$instTool = Join-Path $Root 'skills\cyberwise\tools\Install-Mo2Mod.ps1'
+if (Test-Mo2Running) {
+    Skip 'mo2 install: lays out, records and places a mod; refuses without writing' 'ModOrganizer.exe is running, and the installer rightly refuses to write while it is'
+} else {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    function New-FixtureZip {
+        param([string] $Name, [string[]] $Files)
+        $src = Join-Path $sandbox "zipsrc-$Name"
+        foreach ($f in $Files) {
+            $p = Join-Path $src $f
+            New-Item -ItemType Directory -Path (Split-Path -Parent $p) -Force | Out-Null
+            [IO.File]::WriteAllText($p, $f)
+        }
+        $zip = Join-Path $sandbox "$Name.zip"
+        [IO.Compression.ZipFile]::CreateFromDirectory($src, $zip)
+        return $zip
+    }
+    $iInst = New-FixtureMo2 -Name 'mo2-install' -Reversed $true `
+        -ModList @('+Patch Mod', '-Patches_separator', '+Base Mod', '-Gameplay_separator') -Files @{}
+    $iMo   = Find-Mo2Instance -Path $iInst
+    $iList = Join-Path $iInst 'data\profiles\Main\modlist.txt'
+    $iVault = Join-Path $sandbox 'install-vault'
+    $readList = { @([IO.File]::ReadAllLines($iList) | Where-Object { $_ -match '^[+\-*]' }) }
+
+    # Wrapped one level deep, as half of all mods are.
+    $zWrapped = New-FixtureZip 'wrapped' @('Cool Mod\r6\scripts\Cool\cool.reds', 'Cool Mod\readme.txt')
+    $null = Get-AllOutput { & $instTool -Archive $zWrapped -Name 'Cool Mod' -Separator 'Gameplay' -NexusModId 1727 -NexusFileId 132110 -Version '2.3.6' -Instance $iInst -BackupVault $iVault }
+    $zBare = New-FixtureZip 'bare' @('thing.archive')
+    $null = Get-AllOutput { & $instTool -Archive $zBare -Name 'Bare Archive' -WinsOver 'Base Mod' -Instance $iInst -BackupVault $iVault }
+    $zLoser = New-FixtureZip 'loser' @('r6\tweaks\l.yaml')
+    $null = Get-AllOutput { & $instTool -Archive $zLoser -Name 'Loser Mod' -LosesTo 'Patch Mod' -Instance $iInst -BackupVault $iVault }
+
+    $metaText = [IO.File]::ReadAllText((Join-Path $iMo.ModsPath 'Cool Mod\meta.ini'))
+    $order = (& $readList) -join ' | '
+    $instBad = @(
+        if (-not (Test-Path -LiteralPath (Join-Path $iMo.ModsPath 'Cool Mod\r6\scripts\Cool\cool.reds'))) { 'the wrapper folder was not unwrapped to the game-root layout' }
+        if (Test-Path -LiteralPath (Join-Path $iMo.ModsPath 'Cool Mod\readme.txt')) { 'a file outside the game-root folders was installed' }
+        if ($metaText.IndexOf([char]12) -ge 0) { 'meta.ini contains a FORM FEED - the exact bug this tool replaces' }
+        if ($metaText -notmatch '(?m)^1\\fileid=132110\r?$') { "meta.ini does not carry '1\fileid=132110' literally:`n$metaText" }
+        $m = Get-Mo2ModMeta -Instance $iMo -Mod 'Cool Mod'
+        if ($m.ModId -ne 1727 -or $m.FileId -ne 132110 -or $m.Version -ne '2.3.6') { "MO2's own reading of meta.ini: modid=$($m.ModId) fileid=$($m.FileId) version=$($m.Version)" }
+        if (-not (Test-Path -LiteralPath (Join-Path $iMo.DownloadsPath 'wrapped.zip.meta'))) { 'no download .meta, so MO2 lists the archive as not installed' }
+        elseif ([IO.File]::ReadAllText((Join-Path $iMo.DownloadsPath 'wrapped.zip.meta')) -notmatch 'installed=true') { 'the download .meta does not say installed=true' }
+        if (-not (Test-Path -LiteralPath (Join-Path $iMo.ModsPath 'Bare Archive\archive\pc\mod\thing.archive'))) { 'a bare .archive was not placed in archive\pc\mod' }
+        # Relations, top-first: WinsOver = just above, LosesTo = just below,
+        # -Separator = just above the separator line (lowest in its group).
+        if ($order -ne '+Patch Mod | +Loser Mod | -Patches_separator | +Bare Archive | +Base Mod | +Cool Mod | -Gameplay_separator') { "placement by relation went wrong: $order" }
+        if (@(Get-ChildItem -LiteralPath $iVault -Filter 'modlist.txt.*.bak' -ErrorAction SilentlyContinue).Count -lt 3) { 'modlist.txt was rewritten without a snapshot each time' }
+    )
+    if ($instBad) { Bad 'mo2 install: lays out, records and places a mod by relation' ($instBad -join "`n") }
+    else          { Ok  'mo2 install: lays out, records and places a mod by relation' }
+
+    # Every refusal must leave NOTHING behind: no mod folder, no modlist edit.
+    $before = (& $readList) -join '|'
+    $zFomod = New-FixtureZip 'fomod' @('fomod\ModuleConfig.xml', 'A\r6\scripts\a.reds', 'B\r6\scripts\b.reds')
+    $zTwo   = New-FixtureZip 'tworoots' @('A\r6\scripts\a.reds', 'B\archive\pc\mod\b.archive')
+    $cases = @(
+        @{ Why = 'a FOMOD';                         Args = @{ Archive = $zFomod;   Name = 'Fomod Mod'; Separator = 'Gameplay' } }
+        @{ Why = 'two game-root folders';           Args = @{ Archive = $zTwo;     Name = 'Two Roots'; Separator = 'Gameplay' } }
+        @{ Why = 'a name already installed';        Args = @{ Archive = $zWrapped; Name = 'Cool Mod';  Separator = 'Gameplay' } }
+        @{ Why = 'an anchor that does not exist';   Args = @{ Archive = $zWrapped; Name = 'Anchorless'; WinsOver = 'No Such Mod' } }
+        @{ Why = 'two placements at once';          Args = @{ Archive = $zWrapped; Name = 'Greedy'; Separator = 'Gameplay'; LosesTo = 'Base Mod' } }
+    )
+    $refuseBad = @()
+    foreach ($c in $cases) {
+        $threw = $false
+        try { $a = $c.Args; & $instTool @a -Instance $iInst -BackupVault $iVault *>$null } catch { $threw = $true }
+        if (-not $threw) { $refuseBad += "$($c.Why) was installed instead of refused" }
+        if ($c.Args.Name -ne 'Cool Mod' -and (Test-Path -LiteralPath (Join-Path $iMo.ModsPath $c.Args.Name))) { $refuseBad += "$($c.Why): a mod folder was left behind" }
+    }
+    if (((& $readList) -join '|') -ne $before) { $refuseBad += 'a refused install changed modlist.txt' }
+    # -SubPath is the way through a FOMOD once a person has chosen.
+    $null = Get-AllOutput { & $instTool -Archive $zFomod -Name 'Fomod B' -SubPath 'B' -Separator 'Gameplay' -Instance $iInst -BackupVault $iVault }
+    if (-not (Test-Path -LiteralPath (Join-Path $iMo.ModsPath 'Fomod B\r6\scripts\b.reds'))) { $refuseBad += '-SubPath did not install the chosen FOMOD option' }
+    if ($refuseBad) { Bad 'mo2 install: every refusal happens before anything is written' ($refuseBad -join "`n") }
+    else            { Ok  'mo2 install: every refusal happens before anything is written' }
+}
+
 
 
 Write-Host ''
