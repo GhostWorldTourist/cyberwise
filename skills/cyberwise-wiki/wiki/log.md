@@ -1,5 +1,13 @@
 # Log
 
+## 2026-12-19
+
+**A game patch breaks RED4ext first** - extended with the recovery. The loader
+took six days (merged fix on day one, release on day six), the frameworks a day
+more, and the point release that mattered was 1.32.2: redscript mods did not
+load at all when REDmod was in use. An offline compile cannot say which native
+plugins the loader accepts; only its log on the first launch can.
+
 ## 2026-12-08
 
 **An MO2 profile can be read without MO2** - new. The profile is plain files, and

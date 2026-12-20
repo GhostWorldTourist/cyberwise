@@ -41,6 +41,31 @@ fine; only the loader was not.
 Check RED4ext's own log first: an empty or missing log after a launch is the
 fastest signal, and a game version newer than the RED4ext release is the reason.
 
+## How the wait went, measured on 2.51
+
+- **Six days for the loader.** 2.51 landed 2026-12-08; RED4ext merged support on
+  the 9th but released **1.32.0 on the 14th**. A merged fix on master is not a
+  release, and the frameworks will not ship against an unreleased loader.
+- **The frameworks followed within a day.** TweakXL, ArchiveXL, Mod Settings and
+  Input Loader shipped on the 14th, Codeware on the 17th (1.22.2; GitHub had
+  1.22.3 two days before Nexus). Their GitHub betas came out days earlier, but
+  they need the released loader anyway, so installing them buys nothing.
+- **The first loader release is not necessarily the one to install.** 1.32.1
+  fixed a crash on script reload; **1.32.2 fixed redscript mods not loading at
+  all when REDmod is in use** - which is every MO2 or Vortex install that
+  deploys a REDmod pack, even a sound-only one. Read every point release's
+  notes before calling the newest one optional.
+- **Small native plugins lag, or never come.** RedData, RedHttpClient, ACU,
+  Window Utils and Lizzie's plugin each shipped a "2.51" build over the
+  following week. A plugin whose page is silent may simply be dead on the new
+  patch. Only RED4ext's own log on the first launch says which plugins it
+  accepted; [an offline compile](/engine/compile-testing-redscript) cannot,
+  because it never loads a DLL.
+- **One mod can ship a build per patch.** Lizzie's Braindances published a
+  separate "game version 2.51" file beside the 2.5 one; following the update
+  chain from the 2.5 file lands on the newer **2.5** build. Pick the file by its
+  name, not by the chain.
+
 ## Related
 
 - [Compile-testing redscript without inventing the errors yourself](/engine/compile-testing-redscript) - why the plugin roots must be passed
