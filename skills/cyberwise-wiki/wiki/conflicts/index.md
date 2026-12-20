@@ -21,6 +21,7 @@ here only as examples.
 
 ## The conflicts nothing scans for
 
+- [A game patch leaves every archive override serving the file it replaced](/conflicts/a-patch-leaves-archive-overrides-serving-old-files) - per-version content hashes find them in one join; 10 files changed by 2.51 and 432 by 2.5 still replaced on one install *(draft: one install)*
 - [Two mods can rewrite the same quest node, and no conflict scan sees it](/conflicts/quest-graph-interceptions) - an interception is a rewrite of the vanilla quest graph rather than a file override, so neither a hash scan nor a manager can see two mods claiming one socket *(draft: the order dependence is derived, not A/B tested)*
 
 ## Inside an .archive

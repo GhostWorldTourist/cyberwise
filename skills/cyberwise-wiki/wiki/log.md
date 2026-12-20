@@ -1,5 +1,21 @@
 # Log
 
+## 2026-12-20
+
+**A game patch leaves every archive override serving the file it replaced** -
+new. A whole-file archive replacement keeps its pre-patch copy after the patch
+changes the original, silently. Per-version content hashes find them in one
+join: on a 255-archive install, 10 files changed by 2.51 and 432 changed by 2.5
+were still replaced, including gig quest phases, apartment scenes, HUD widgets
+and `default_dialogs.questphase`.
+
+**A hash you cannot name is still a conflict** - extended: a hit is not a file
+either. About 207,000 of the 760,000 paths in the base-game table are real game
+paths the game does not ship - cut content and source assets. 19 of 20 sampled
+resolved as base game in a table that did not separate them, so a reference
+check passed patches aimed at nothing and an archive report counted additions as
+replacements. Name and shipped are two questions.
+
 ## 2026-12-19
 
 **A game patch breaks RED4ext first** - extended with the recovery. The loader
