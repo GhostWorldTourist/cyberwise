@@ -18,7 +18,10 @@
 #      ARCHIVED - and the file somebody had installed was routinely OLD_VERSION
 #      or ARCHIVED while the page looked current.
 #   2. `file_updates` links an old file to its replacement - when the author
-#      used the uploader's "update" flow. Follow it to the end, not one hop.
+#      used the uploader's "update" flow. Follow it to the end, not one hop -
+#      but only forward in time, and the replacement is the last LIVE file on
+#      the chain: Quickhack Fixes' MAIN 1.3.6 links to a 1.3.7 the author later
+#      ARCHIVED as "not something needed", so 1.3.6 is current.
 #   3. Authors also just upload a NEW main file under a new name and archive the
 #      old one, with no update link at all. Measured on the 2026-12-07 rebuild:
 #      Load Begone 2.1.1a was ARCHIVED (current: 3.4.0), Ripperdoc 1.6 was
@@ -170,20 +173,30 @@ $rows = foreach ($it in $installed) {
         # 1.4.4 to 1.4.3. A hop counts only when the target file exists and
         # was uploaded after the file it replaces.
         $upAt = @{}; foreach ($x in $files) { $upAt[[long]$x.file_id] = [long]$x.uploaded_timestamp }
-        $cur = [long]$it.FileId; $hops = 0
-        while ($hops -lt 50) {
+        $catOf = @{}; foreach ($x in $files) { $catOf[[long]$x.file_id] = $x.category_name }
+        $live = 'MAIN', 'UPDATE', 'OPTIONAL', 'MISCELLANEOUS'
+        $cur = [long]$it.FileId; $path = @($cur)
+        while ($path.Count -le 50) {
             $next = $updates | Where-Object {
                 [long]$_.old_file_id -eq $cur -and $upAt.ContainsKey([long]$_.new_file_id) -and $upAt[[long]$_.new_file_id] -gt $upAt[$cur]
             } | Sort-Object { $upAt[[long]$_.new_file_id] } -Descending | Select-Object -First 1
             if (-not $next) { break }
-            $cur = [long]$next.new_file_id; $hops++
+            $cur = [long]$next.new_file_id; $path += $cur
         }
+        # The chain's replacement is the LAST LIVE file on it, not its end. A link
+        # can point at a file the author later archived or retired (Quickhack Fixes
+        # 1.3.6 MAIN -> 1.3.7 ARCHIVED, "not something needed"): the link is real and
+        # forward in time, but its target is withdrawn, so it replaces nothing.
+        # Old versions in the MIDDLE of a chain are fine to pass through.
+        $hops = 0
+        for ($i = $path.Count - 1; $i -gt 0; $i--) { if ($catOf[$path[$i]] -in $live) { $hops = $i; break } }
+        $cur = $path[$hops]
         $end = $files | Where-Object { $_.file_id -eq $cur } | Select-Object -First 1
         if (-not $f) {
             $state = 'gone'; $detail = 'the installed file is no longer listed on the page at all'
         } elseif ($hops -gt 0 -and $end) {
             $state = 'superseded'; $detail = "replaced by $($end.name) $($end.version) (#$($end.file_id)) via the update chain"
-        } elseif ($f.category_name -in 'MAIN', 'UPDATE', 'OPTIONAL', 'MISCELLANEOUS') {
+        } elseif ($f.category_name -in $live) {
             # UPDATE is a live category - a patch file meant to sit on a main
             # one - not a sign of age.
             $state = 'current'

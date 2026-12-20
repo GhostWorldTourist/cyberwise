@@ -5449,9 +5449,10 @@ if (Test-Mo2Running) {
 #   UPDATE category a live patch file, not an old one
 $nsTool = Join-Path $Root 'skills\cyberwise-modbase\tools\Get-NexusModStatus.ps1'
 $nsInst = New-FixtureMo2 -Name 'mo2-nexus' -Reversed $true `
-    -ModList @('+Forward', '+Backward', '+Archived', '+Patchfile', '+Broken Meta', '+Hand Made') -Files @{
+    -ModList @('+Forward', '+Backward', '+Archived', '+Patchfile', '+Broken Meta', '+Hand Made', '+Withdrawn', '+Through', '+Dead End') -Files @{
         'Forward' = @('r6\a.txt'); 'Backward' = @('r6\b.txt'); 'Archived' = @('r6\c.txt')
         'Patchfile' = @('r6\d.txt'); 'Broken Meta' = @('r6\e.txt'); 'Hand Made' = @('r6\f.txt')
+        'Withdrawn' = @('r6\g.txt'); 'Through' = @('r6\h.txt'); 'Dead End' = @('r6\i.txt')
     }
 $nsMods = Join-Path $nsInst 'data\mods'
 $writeMeta = { param($mod, $mid, $fid, [switch]$Corrupt)
@@ -5462,6 +5463,9 @@ $writeMeta = { param($mod, $mid, $fid, [switch]$Corrupt)
 & $writeMeta 'Archived' 300 3001
 & $writeMeta 'Patchfile' 400 4002
 & $writeMeta 'Broken Meta' 500 5001 -Corrupt
+& $writeMeta 'Withdrawn' 600 6001
+& $writeMeta 'Through' 700 7001
+& $writeMeta 'Dead End' 800 8001
 $f = { param($id, $name, $ver, $cat, $t) @{ file_id = $id; name = $name; version = $ver; category_name = $cat; uploaded_timestamp = $t } }
 $nsPayload = @{
     game = 'cyberpunk2077'
@@ -5479,6 +5483,20 @@ $nsPayload = @{
             files = @((& $f 4001 'Main' '3.0' 'MAIN' 100), (& $f 4002 'Footsteps' '3.0' 'UPDATE' 120))
             file_updates = @() } }
         '500' = @{ mod = @{ name = 'Broken Meta'; status = 'published' }; files = @{ files = @((& $f 5001 'X' '1' 'MAIN' 1)); file_updates = @() } }
+        # Quickhack Fixes, 2026-12: MAIN 1.3.6 links forward to a 1.3.7 the author
+        # then ARCHIVED ("not something needed"). The link is real and forward in
+        # time, but the author withdrew its target; 1.3.6 is what they mean you to have.
+        '600' = @{ mod = @{ name = 'Withdrawn'; status = 'published' }; files = @{
+            files = @((& $f 6001 'QF' '1.3.6' 'MAIN' 100), (& $f 6002 'QF' '1.3.7' 'ARCHIVED' 200))
+            file_updates = @(@{ old_file_id = 6001; new_file_id = 6002 }) } }
+        # An old file whose chain runs THROUGH an old version to a live MAIN.
+        '700' = @{ mod = @{ name = 'Through'; status = 'published' }; files = @{
+            files = @((& $f 7001 'T' '1.0' 'OLD_VERSION' 100), (& $f 7002 'T' '1.1' 'OLD_VERSION' 150), (& $f 7003 'T' '1.2' 'MAIN' 200))
+            file_updates = @(@{ old_file_id = 7001; new_file_id = 7002 }, @{ old_file_id = 7002; new_file_id = 7003 }) } }
+        # An archived file linked only to another archived file; the live MAIN is unlinked.
+        '800' = @{ mod = @{ name = 'Dead End'; status = 'published' }; files = @{
+            files = @((& $f 8001 'D' '1.0' 'ARCHIVED' 100), (& $f 8002 'D' '1.1' 'ARCHIVED' 150), (& $f 8005 'D' '2.0' 'MAIN' 300))
+            file_updates = @(@{ old_file_id = 8001; new_file_id = 8002 }) } }
     }
     requirements = @{ '100' = @(@{ modId = 400; modName = 'Patchfile'; notes = '' }, @{ modId = 999; modName = 'Not Here'; notes = '' }) }
 }
@@ -5497,6 +5515,9 @@ $nsBad = @(
     if ($st['Patchfile'].State -ne 'current') { "an UPDATE-category file was called '$($st['Patchfile'].State)'" }
     if ($st['Broken Meta'].State -ne 'unknown' -or $st['Broken Meta'].Detail -notmatch 'corrupt') { "a form-feed meta.ini was not named: $($st['Broken Meta'].State)" }
     if ($st['Hand Made'].State -ne 'no-id') { "a mod with no Nexus id was '$($st['Hand Made'].State)'" }
+    if ($st['Withdrawn'].State -ne 'current') { "a live MAIN linked to a file the author ARCHIVED was called '$($st['Withdrawn'].State)' ($($st['Withdrawn'].Detail))" }
+    if ($st['Through'].State -ne 'superseded' -or $st['Through'].Detail -notmatch '1\.2') { "a chain through an OLD_VERSION did not reach the live MAIN: $($st['Through'].State) / $($st['Through'].Detail)" }
+    if ($st['Dead End'].State -ne 'superseded' -or $st['Dead End'].Detail -notmatch '2\.0' -or $st['Dead End'].Detail -match '1\.1') { "an archived chain ending in another archived file was reported as its replacement: $($st['Dead End'].State) / $($st['Dead End'].Detail)" }
     if ($nsText -notmatch 'Not Here \(#999\)') { 'a declared requirement with no installed mod was not reported' }
     if ($nsText -match 'Patchfile \(#400\)\s+<-') { 'an INSTALLED requirement was reported missing' }
 )
