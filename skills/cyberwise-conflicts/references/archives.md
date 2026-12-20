@@ -20,18 +20,23 @@ WolvenKit and no dictionary.
 ## What to actually do
 
 **Resolve a hash, or hash a path** - the vendored table
-(`data/resource-paths-2.31.cwpx`, 751,710 paths, ~99.97% of base game and EP1 for
-2.31, from VanStorm's resource-path database under CC BY 4.0; see
+(`data/resource-paths-2.51.cwpx`, 760,449 paths, ~99.89% of base game and EP1 for
+2.51, from VanStorm's resource-path database under CC BY 4.0; see
 `data/ATTRIBUTION.md`) needs no credentials, no other mod and no network:
 
 ```powershell
 . tools\Resolve-ResourcePath.ps1
 Resolve-ResourceHash -Hash ([Convert]::ToUInt64('800008F5BA040F7E', 16))
 Get-ResourceHash 'base\materials\skin.mt'
+Test-ResourceShipped (Get-ResourceHash 'base\materials\skin.mt')   # $true / $false / $null
 tools\Repair-LoadOrder.ps1 -Explain 'Preem Skin.archive'   # names the lost files
 ```
 
 Use `[Convert]::ToUInt64(...)`, never a bare `[uint64]0x...` literal.
+
+**A name is not a file.** 207,520 of the table's paths are real game paths the
+game does not ship - cut content and source assets. Whether the base game has a
+file is `Test-ResourceShipped`, never "`Resolve-ResourceHash` returned a path".
 
 **"Why do two body parts not match?"** Do not start with load order. Extract the
 suspect archives and read their actual file lists.

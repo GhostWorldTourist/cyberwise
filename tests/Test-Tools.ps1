@@ -2574,7 +2574,7 @@ else                { Ok  'wildcards: an over-broad pattern is refused, not obey
 # all and leave every report back where it started.
 
 $resolver = Join-Path $Root 'skills\cyberwise-conflicts\tools\Resolve-ResourcePath.ps1'
-$cwpx     = Join-Path $Root 'skills\cyberwise-conflicts\data\resource-paths-2.31.cwpx'
+$cwpx     = Join-Path $Root 'skills\cyberwise-conflicts\data\resource-paths-2.51.cwpx'
 
 if (-not (Test-Path -LiteralPath $cwpx)) {
     Skip 'resource paths: hashes resolve to names' 'the vendored table is not in this checkout'
@@ -2640,6 +2640,26 @@ if (-not (Test-Path -LiteralPath $cwpx)) {
     $miss = Resolve-ResourceHash -Hash ([uint64]0x0123456789ABCDEF)
     if ($null -eq $miss) { Ok 'resource paths: an unknown hash returns nothing, not a neighbour' }
     else { Bad 'resource paths: an unknown hash returns nothing, not a neighbour' "invented '$miss'" }
+
+    # KNOWN IS NOT SHIPPED. Upstream's schema 2.0 lists ~207,000 real game
+    # paths the game does not ship (cut content, source assets). The 2.31 table
+    # mixed them in, and 19 of 20 sampled resolved as "base game". A name must
+    # still come back - naming is what the table is for - but only a shipped
+    # path may answer "the base game has this". Both paths below are straight
+    # out of upstream's tables: the player entity ships in every version, the
+    # interceptor flasher is in `unshipped` and in no version's `files_` table.
+    $shipPath = 'base\characters\entities\player\player_wa_fpp.ent'
+    $cutPath  = 'base\vehicles\cars\v_007_interceptor\v_007_interceptor_flasher.mesh'
+    $cutFound = @(Find-ResourcePath -Like '*\v_007_interceptor_flasher.mesh')
+    $shipBad = @(
+        if ((Test-ResourceShipped (Get-ResourceHash $shipPath)) -ne $true) { "a file every version ships did not read as shipped" }
+        if ((Resolve-ResourceHash (Get-ResourceHash $cutPath)) -ne $cutPath) { "an unshipped path was not NAMED - the name is still wanted" }
+        if ((Test-ResourceShipped (Get-ResourceHash $cutPath)) -ne $false) { "an unshipped path read as shipped - this is the 2.31 bug" }
+        if ($null -ne (Test-ResourceShipped ([uint64]0x0123456789ABCDEF))) { "an unknown hash was given a shipped verdict instead of `$null" }
+        if ($cutFound.Count -ne 1 -or $cutFound[0].Shipped -ne $false) { "a wildcard search did not carry the shipped flag" }
+    )
+    if ($shipBad) { Bad 'resource paths: a known path is not the same as a shipped file' ($shipBad -join "`n") }
+    else          { Ok  'resource paths: a known path is not the same as a shipped file' }
 }
 
 # ================================================================= bisect ====
@@ -3934,7 +3954,10 @@ else           { Ok  'sitebuilder: media is optional and its absence is not a br
 # bytes written from the format spec rather than against itself.
 
 function New-FixtureIndex {
-    param([string] $Path, [string[]] $Paths, [int] $BlockSize = 4)
+    # -Unshipped: paths (also listed in -Paths) the table should mark as known
+    # but NOT shipped. Any at all makes it a CWPX2 file; none keeps CWPX1, so
+    # the older format stays exercised.
+    param([string] $Path, [string[]] $Paths, [int] $BlockSize = 4, [string[]] $Unshipped = @())
 
     $body = New-Object System.IO.MemoryStream
     $bw   = New-Object System.IO.BinaryWriter($body)
@@ -3966,7 +3989,9 @@ function New-FixtureIndex {
     $rows = @()
     for ($i = 0; $i -lt $Paths.Count; $i++) {
         $h = Get-ResourceHash $Paths[$i]
-        $rows += [pscustomobject]@{ Signed = [BitConverter]::ToInt64([BitConverter]::GetBytes($h), 0); Ordinal = $i }
+        $word = [uint32]$i
+        if ($Unshipped -contains $Paths[$i]) { $word = $word -bor [uint32]2147483648 }
+        $rows += [pscustomobject]@{ Signed = [BitConverter]::ToInt64([BitConverter]::GetBytes($h), 0); Ordinal = $word }
     }
     $rows = @($rows | Sort-Object Signed)
 
@@ -3986,7 +4011,7 @@ function New-FixtureIndex {
 
     $out = New-Object System.IO.MemoryStream
     $ow  = New-Object System.IO.BinaryWriter($out)
-    $ow.Write([Text.Encoding]::ASCII.GetBytes('CWPX1'))
+    $ow.Write([Text.Encoding]::ASCII.GetBytes($(if ($Unshipped.Count) { 'CWPX2' } else { 'CWPX1' })))
     $ow.Write([uint32]$Paths.Count)
     $ow.Write([uint32]$BlockSize)
     $ow.Write([uint32]$hashOff);  $ow.Write([uint32]$hashBytes.Length)
@@ -4086,6 +4111,46 @@ $anMdBad = @(
 )
 if ($anMdBad) { Bad 'anatomy: the markdown variant carries the same numbers' ($anMdBad -join "`n") }
 else          { Ok  'anatomy: the markdown variant carries the same numbers' }
+
+# A mod file sitting at a path the table KNOWS but the game does not ship
+# replaces nothing - there is no vanilla file under it. The 2.31 table could
+# not say so, and this report counted such files as overrides. Fixture: one
+# archive, one shipped path and one known-but-unshipped path.
+$cutGame = Join-Path $sandbox 'anatomycut'
+$cutMod  = Join-Path $cutGame 'archive\pc\mod'
+New-Item -ItemType Directory -Path (Join-Path $cutGame 'bin\x64'), $cutMod -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $cutGame 'bin\x64\Cyberpunk2077.exe') 'stub' -NoNewline
+$cutPaths = @(
+    'base\characters\common\skin\face\microdetail_d.xbm'
+    'base\characters\common\skin\face\microdetail_source.glb'
+)
+$cutIndex = Join-Path $sandbox 'fixture-paths-cut.cwpx'
+New-FixtureIndex -Path $cutIndex -Paths $cutPaths -Unshipped @($cutPaths[1])
+New-FixtureArchive -Path (Join-Path $cutMod 'cut.archive') -Hashes @($cutPaths | ForEach-Object { Get-ResourceHash $_ })
+Set-Content -LiteralPath (Join-Path $cutMod 'modlist.txt') "cut.archive`n" -NoNewline
+$cutOut = Get-AllOutput { & $anatomyTool -GameRoot $cutGame -IndexPath $cutIndex -Html (Join-Path $sandbox 'anatomy-cut.html') -SkipRedmod }
+$cutBad = @(
+    if ($cutOut -notmatch '2 files across 1 archives') { "the file total is wrong:`n$cutOut" }
+    if ($cutOut -notmatch '1 replace a base-game file') { 'a file at an unshipped path was counted as replacing vanilla' }
+    if ($cutOut -notmatch '1 are new')                  { 'a file at an unshipped path was not counted as new' }
+)
+if ($cutBad) { Bad 'anatomy: a file at a known-but-unshipped path is an addition' ($cutBad -join "`n") }
+else         { Ok  'anatomy: a file at a known-but-unshipped path is an addition' }
+
+# The reader on the same fixtures: three answers from CWPX2, and a CWPX1 file
+# (no flag) reads every known path as shipped - what the old table claimed.
+. $resolver
+$fxBad = @(
+    if ((Test-ResourceShipped (Get-ResourceHash $cutPaths[0]) -IndexPath $cutIndex) -ne $true)  { 'CWPX2: a shipped path did not read as shipped' }
+    if (($fxGot = Test-ResourceShipped (Get-ResourceHash $cutPaths[1]) -IndexPath $cutIndex) -ne $false) { "CWPX2: an unshipped path did not read as unshipped (got '$fxGot', flags=$($script:CWPX.HasFlags), mask='$script:CwpxUnshipped')" }
+    if ((Resolve-ResourceHash (Get-ResourceHash $cutPaths[1]) -IndexPath $cutIndex) -ne $cutPaths[1]) { 'CWPX2: the flag bit corrupted the path lookup' }
+    if ($null -ne (Test-ResourceShipped (Get-ResourceHash 'custom\mymod\jacket.mesh') -IndexPath $cutIndex)) { 'CWPX2: an unknown hash got a verdict' }
+)
+. $resolver
+if ((Test-ResourceShipped (Get-ResourceHash $anPaths[0]) -IndexPath $anIndex) -ne $true) { $fxBad += 'CWPX1: a known path did not read as shipped' }
+. $resolver
+if ($fxBad) { Bad 'resource paths: the reader honours the shipped flag, and CWPX1 still reads' ($fxBad -join "`n") }
+else        { Ok  'resource paths: the reader honours the shipped flag, and CWPX1 still reads' }
 
 # ============================================================ upstream guard =
 #
@@ -4996,6 +5061,32 @@ if ($refOut2 -match 'every path named by an .xl exists') {
 } else {
     Bad 'resourcerefs: a tree with nothing missing reports clean' `
         "reported a problem on a fixture whose only absent path is an optional target:`n$refOut2"
+}
+
+# A patch key at a real game path the game does NOT ship is as dangling as a
+# typo - ArchiveXL finds nothing there. The 2.31 table named such paths, and
+# this tool read every name as "base game", so it passed them. Real-table
+# paths, so this needs the vendored data.
+if (-not (Test-Path -LiteralPath (Join-Path $Root 'skills\cyberwise-conflicts\data\resource-paths-2.51.cwpx'))) {
+    Skip 'resourcerefs: a patch key at an unshipped game path is dangling' 'the vendored table is not in this checkout'
+} else {
+    $cutKey  = 'base\vehicles\cars\v_007_interceptor\v_007_interceptor_flasher.mesh'
+    $shipKey = 'base\characters\entities\player\player_wa_fpp.ent'
+    Set-Content -LiteralPath (Join-Path $refMod 'cwtest.archive.xl') @"
+resource:
+  patch:
+    $cutKey :
+      - $havePatchKey
+    $shipKey :
+      - $havePatchKey
+"@
+    $refOut3 = Get-AllOutput { & $refTool -GameRoot $refGame }
+    $cutRefBad = @(
+        if ($refOut3 -notmatch [regex]::Escape($cutKey)) { "a patch key at an unshipped path was not reported:`n$refOut3" }
+        if ($refOut3 -match [regex]::Escape($shipKey))   { 'a patch key the base game ships was reported' }
+    )
+    if ($cutRefBad) { Bad 'resourcerefs: a patch key at an unshipped game path is dangling' ($cutRefBad -join "`n") }
+    else            { Ok  'resourcerefs: a patch key at an unshipped game path is dangling' }
 }
 
 # ==================================================================== MO2 =====

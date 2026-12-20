@@ -23,8 +23,11 @@
 #
 # A resource exists if it is in EITHER of the two places resources come from:
 #
-#   1. the base game - resolved against the vendored 751,710-path table
-#      (VanStorm's resource-path database, see data/ATTRIBUTION.md)
+#   1. the base game - a path the vendored table marks SHIPPED (VanStorm's
+#      resource-path database, see data/ATTRIBUTION.md). A path the table
+#      merely KNOWS - cut content, a source asset, a file a patch removed - is
+#      not in the game, and a reference to it is as dangling as a typo. The
+#      2.31 table could not tell the two apart, so this tool used to pass them.
 #   2. any installed .archive - read out of the archive indices directly
 #
 # A path in neither is dangling. That is a fact about the install, not about the
@@ -203,12 +206,14 @@ Write-Host ("  {0} archive(s) providing {1} distinct resource(s)" -f $archives.C
 $rows = @()
 foreach ($p in $refs.Keys) {
     $hash = Get-ResourceHash $p
-    $inVanilla = [bool](Resolve-ResourceHash $hash)
+    # Shipped, not merely named: Resolve-ResourceHash answers for cut content too.
+    $ships     = Test-ResourceShipped $hash
+    $inVanilla = ($ships -eq $true)
     $inArchive = $provided.ContainsKey($hash)
     $rows += [pscustomobject]@{
         Path     = $p
         Hash     = $hash
-        Source   = if ($inVanilla) { 'base game' } elseif ($inArchive) { "archive: $($provided[$hash])" } else { 'MISSING' }
+        Source   = if ($inVanilla) { 'base game' } elseif ($inArchive) { "archive: $($provided[$hash])" } elseif ($ships -eq $false) { 'MISSING (a game path the game does not ship)' } else { 'MISSING' }
         Dangling = (-not $inVanilla -and -not $inArchive)
         NamedBy  = $refs[$p]
     }

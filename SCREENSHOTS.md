@@ -148,7 +148,7 @@ is an asset the mod invented. Without the path table those two are
 indistinguishable, and they mean opposite things: 34,086 new assets is a library
 of content, 35,713 overrides is the surface that can break on the next patch.
 
-**Unresolved is not unknown.** The table covers 99.97% of base game and Phantom
+**Unresolved is not unknown.** The table covers 99.89% of base game and Phantom
 Liberty, which is the only reason the "brand new" column can be trusted — and
 the reason that caveat is printed on the page rather than left to the reader.
 

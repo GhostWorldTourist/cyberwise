@@ -212,7 +212,7 @@ the mod invented. Every tool that reads archives without the path table sees
 those as the same thing, and they mean opposite things: 4,000 new meshes is a
 content pack, 40 overridden ones is a mod that can break on the next patch.
 
-**Unresolved is not unknown.** The table covers 99.97% of base game + EP1, which
+**Unresolved is not unknown.** The table covers 99.89% of base game + EP1, which
 is the only reason the "new" column can be trusted at all. That caveat is
 printed on the page, not left to the reader.
 

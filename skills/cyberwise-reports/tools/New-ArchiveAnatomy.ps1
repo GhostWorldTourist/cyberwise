@@ -11,14 +11,17 @@
 # of, and which parts of Night City it concentrates on.
 #
 # The distinction that makes this possible is REPLACE versus ADD. An archive
-# hash that appears in the vendored base-game path table is an override - the
-# game shipped that file and this mod is standing on top of it. A hash that does
+# hash the vendored path table marks as SHIPPED is an override - the game
+# shipped that file and this mod is standing on top of it. Being in the table
+# is not enough: 207,520 of its paths are cut or source assets the game never
+# ships, and a mod file at one of those replaces nothing. The 2.31 table could
+# not tell them apart and this report counted them as replacements. A hash that does
 # not is a new asset the mod invented. Those two are indistinguishable in every
 # tool that reads archives without the path table, and they mean opposite
 # things: 4,000 new meshes is a content pack, 40 overridden ones is a mod that
 # can break a patch.
 #
-# UNRESOLVED IS NOT UNKNOWN. The table covers 99.97% of base game + EP1, so a
+# UNRESOLVED IS NOT UNKNOWN. The table covers 99.89% of base game + EP1, so a
 # hash it does not hold is a mod-authored asset rather than a lookup failure.
 # That is why the "new" column is trustworthy at all, and why the coverage
 # caveat is printed on the page rather than buried here.
@@ -144,7 +147,11 @@ $entries = [int]($ix.HashLen / 12)
 $ordOf = New-Object 'System.Collections.Generic.Dictionary[long,int]' $entries
 for ($i = 0; $i -lt $entries; $i++) {
     $at = $ix.HashOff + $i * 12
-    $ordOf[[BitConverter]::ToInt64($ix.Bytes, $at)] = [int][BitConverter]::ToUInt32($ix.Bytes, $at + 8)
+    $word = [BitConverter]::ToUInt32($ix.Bytes, $at + 8)
+    # Only what the game ships can be replaced. Known-but-unshipped paths stay
+    # out of the map, so a mod file at one counts as an addition.
+    if ($ix.HasFlags -and ($word -band [uint32]2147483648)) { continue }
+    $ordOf[[BitConverter]::ToInt64($ix.Bytes, $at)] = [int]($word -band [uint32]2147483647)
 }
 
 $paths = New-Object 'string[]' $ix.Count
@@ -361,7 +368,7 @@ if ($Md) {
         }
         [void]$mb.AppendLine()
     }
-    [void]$mb.AppendLine("_Base-game paths from VanStorm's resource-path database (2.31 + Phantom Liberty, 99.97% coverage). A file the table does not know is a mod-authored asset, not a lookup failure._")
+    [void]$mb.AppendLine("_Base-game paths from VanStorm's resource-path database (2.51 + Phantom Liberty, 99.89% coverage). Only files the game ships count as replaced; a file the table does not know is a mod-authored asset, not a lookup failure._")
     [void]$mb.AppendLine()
     [void]$mb.AppendLine("_$(Hide-Path $modDir) - generated $stamp by cyberwise._")
 
@@ -525,7 +532,7 @@ $(if ($lossRows) { @"
 </div>
 
 <footer>
-  Base-game paths from VanStorm's resource-path database, 2.31 + Phantom Liberty, 99.97% coverage &mdash;
+  Base-game paths from VanStorm's resource-path database, 2.51 + Phantom Liberty, 99.89% coverage &mdash;
   a file the table does not know is a mod-authored asset, not a lookup failure.<br>
 $(if ($crossDomain) { "  $crossDomain resource(s) are claimed in both the loose and REDmod domains. modlist.txt orders only one of them, so no winner is named for those.<br>`n" })
   generated $stamp by CYBERWISE

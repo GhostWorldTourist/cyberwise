@@ -1,7 +1,10 @@
-# resource-paths-2.31.cwpx
+# resource-paths-2.51.cwpx
 
-A lookup table of **751,710 resource paths** for Cyberpunk 2077 2.31 including
+A lookup table of **760,449 resource paths** for Cyberpunk 2077 2.51 including
 Phantom Liberty, keyed by the FNV-1a 64-bit hashes that `.archive` files index by.
+Each entry says whether the game **ships** that file in 2.51: 552,929 do, and
+207,520 are real game paths it does not ship (cut content, source assets, and
+files a patch removed).
 
 ## Attribution
 
@@ -14,8 +17,12 @@ Derived from the **Cyberpunk 2077 resource-path database** by **VanStorm**:
 
 CC BY 4.0 asks that changes be stated. **What was changed:** the data is
 unmodified in content — same hashes, same paths, nothing added, removed or
-corrected. Only the *container* differs. The upstream 79 MB SQLite database was
-converted to an 11 MB seek-and-read binary format, because reading SQLite
+corrected. Only the *container* differs, plus one derived bit per entry: whether
+the hash appears in upstream's `files_2510` table (shipped in 2.51) or only in
+its `unshipped` table or an older version's table. The per-version content
+hashes, sizes and segment counts upstream also publishes are not carried. The
+upstream 283 MB SQLite database (schema 2.0) was converted to an 11 MB
+seek-and-read binary format, because reading SQLite
 requires shipping a database engine and this repository's position is that
 PowerShell is already on the machine and nothing else should need installing.
 
@@ -60,14 +67,20 @@ they are the skin material template and the face microdetail map.
 
 ## Coverage, and what a miss means
 
-99.97% of base-game and EP1 files. A hash that does not resolve is usually a
+99.89% of base-game and EP1 files shipped in 2.51 (582 hashes unresolved
+upstream). A hash that does not resolve is usually a
 **mod's own resource**, not a missing entry — mods add paths the base game never
 had. Tools here report that distinction rather than printing a bare hash, because
 "unknown" and "not a base-game file" lead to different next steps.
 
+**A path that resolves is not necessarily a file the game has.** Ask
+`Test-ResourceShipped`. The 2.31 table carried no flag, and two tools treated a
+hit as "vanilla ships this" — see `/conflicts/resolving-a-hash-to-a-path` in
+the wiki.
+
 ## Game version
 
-This table is 2.31. Paths are stable across patches far more than offsets are,
+This table is 2.51 (rebuilt 2026-12-20 from upstream commit 0773abc5). Paths are stable across patches far more than offsets are,
 but a new patch can add resources, and those will not resolve until the table is
 rebuilt. The version is in the filename deliberately: a table silently describing
 the wrong build is worse than no table.
