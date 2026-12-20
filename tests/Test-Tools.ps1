@@ -4695,10 +4695,12 @@ Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction SilentlyContinue
 # So this compiles a program that faults ON PURPOSE and asserts the whole path
 # end to end. It is slower than the rest of the suite and worth every second.
 
-$cdbExe = @(
-    (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\cdbX64.exe')
-    (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe')
-) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+# Ask the TOOL where cdb is, never a second list kept here. A copy drifted:
+# this list had the SDK path and the tool did not, so on a runner with only the
+# SDK the test went ahead, the tool threw "cdb.exe not found", and the throw
+# took the whole suite down - every release run from 2026-09-17 to 2026-12-20.
+$cdbStatus = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'skills\cyberwise-crashes\tools\Watch-CrashDump.ps1') -Status -ProcessName 'cw-no-such-process' -Dir (Join-Path $sandbox 'cdbstatus') 2>&1 | Out-String
+$cdbExe = if ($cdbStatus -match '(?m)^cdb\s+(?!NOT FOUND)(\S.*?)\s*$') { $Matches[1] } else { $null }
 
 $cscExe = @(
     (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe')
@@ -4730,8 +4732,11 @@ class F { static int Main() { Thread.Sleep(6000); Marshal.ReadInt32(new IntPtr(0
     } else {
         $fp = Start-Process -FilePath $faultExe -PassThru
         Start-Sleep -Seconds 1
-        & (Join-Path $Root 'skills\cyberwise-crashes\tools\Watch-CrashDump.ps1') `
-            -ProcessName 'cwfault' -AttachNow -Dir $cdDir -WaitMinutes 1 2>&1 | Out-Null
+        # A throw from the tool must fail THIS test, not end the suite.
+        try {
+            & (Join-Path $Root 'skills\cyberwise-crashes\tools\Watch-CrashDump.ps1') `
+                -ProcessName 'cwfault' -AttachNow -Dir $cdDir -WaitMinutes 1 2>&1 | Out-Null
+        } catch { Write-Host "  catcher threw: $($_.Exception.Message)" }
         try { if (-not $fp.HasExited) { $fp.Kill() } } catch { }
 
         $cdLog  = Get-ChildItem $cdDir -Filter 'cdb-*.log' -ErrorAction SilentlyContinue |

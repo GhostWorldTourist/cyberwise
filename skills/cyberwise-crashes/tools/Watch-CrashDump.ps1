@@ -87,6 +87,11 @@ function Find-Cdb {
     $pkg = Get-ChildItem 'C:\Program Files\WindowsApps' -Directory -Filter 'Microsoft.WinDbg_*' -ErrorAction SilentlyContinue |
            Sort-Object Name -Descending
     foreach ($p in $pkg) { $candidates += (Join-Path $p.FullName 'amd64\cdb.exe') }
+    # The Windows SDK's Debugging Tools install here, not in WindowsApps. The
+    # test suite looked here and this did not, so on a machine with only the
+    # SDK (every GitHub Windows runner) the test armed the catcher and the
+    # catcher threw - which killed the release workflow for three months.
+    if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe') }
     $candidates += (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\cdbX64.exe')
     $candidates += 'cdb.exe'
     foreach ($c in $candidates) {
